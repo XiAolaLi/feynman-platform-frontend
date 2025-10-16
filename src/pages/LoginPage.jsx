@@ -1,40 +1,46 @@
- import { useState } from 'react'; // 1. 引入 useState
+import { useState } from 'react';
 
-        function LoginPage() {
-          // 2. 使用 useState 创建状态变量
-          // email 是状态值，setEmail 是更新这个值的函数
-          const [email, setEmail] = useState(''); 
-          const [password, setPassword] = useState('');
+const LoginPage = () => {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
 
-          const handleSubmit = (event) => {
-            event.preventDefault(); // 阻止表单默认的提交刷新行为
-            console.log('正在尝试登录:', { email, password });
-            // 下节课我们会在这里调用API
-          };
+  const handleSubmit = (event) => {
+    event.preventDefault();
+    console.log('正在尝试登录:', { email, password });
+    // 存储用户信息到本地存储
+    localStorage.setItem('currentUser', JSON.stringify({ email }));
+    // 刷新页面使布局组件获取最新用户信息（实际项目中会用路由跳转）
+    window.location.reload();
+  };
 
-          return (
-            <div>
-              <h1>登录</h1>
-              <form onSubmit={handleSubmit}>
-                <div>
-                  <label>邮箱:</label>
-                  <input 
-                    type="email" 
-                    value={email} 
-                    onChange={(e) => setEmail(e.target.value)} // 3. 监听输入，并用setEmail更新状态
-                  />
-                </div>
-                <div>
-                  <label>密码:</label>
-                  <input 
-                    type="password" 
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                  />
-                </div>
-                <button type="submit">登录</button>
-              </form>
-            </div>
-          );
-        }
-        export default LoginPage;
+  return (
+    <div className="login-container">
+      <h2>登录</h2>
+      <form onSubmit={handleSubmit}>
+        <div className="form-group">
+          <label htmlFor="email">邮箱</label>
+          <input
+            type="email"
+            id="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+          />
+        </div>
+        <div className="form-group">
+          <label htmlFor="password">密码</label>
+          <input
+            type="password"
+            id="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+          />
+        </div>
+        <button type="submit">登录</button>
+      </form>
+    </div>
+  );
+};
+
+export default LoginPage;
