@@ -1,0 +1,15 @@
+ import Layout from './components/Layout'; // 引入Layout
+
+        function App() {
+          return (
+            <Routes>
+              <Route path="/" element={<Layout />}> {/* Layout作为父路由 */}
+                {/* 嵌套在Layout中的子路由 */}
+                <Route index element={<DashboardPage />} /> {/* index表示父路径'/'的默认子路由 */}
+                <Route path="login" element={<LoginPage />} />
+                <Route path="register" element={<RegisterPage />} />
+              </Route>
+            </Routes>
+          );
+        }
+        export default App;
