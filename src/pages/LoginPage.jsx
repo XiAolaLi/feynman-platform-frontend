@@ -1,16 +1,32 @@
-import { useState } from 'react';
+import React, { useState } from 'react';
+import apiClient from '../api/axios';
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 
 const LoginPage = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const { login } = useAuth();
+  const navigate = useNavigate();
 
-  const handleSubmit = (event) => {
-    event.preventDefault();
-    console.log('正在尝试登录:', { email, password });
-    // 存储用户信息到本地存储
-    localStorage.setItem('currentUser', JSON.stringify({ email }));
-    // 刷新页面使布局组件获取最新用户信息（实际项目中会用路由跳转）
-    window.location.reload();
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    try {
+      const response = await apiClient.post('/users/login', { email, password });
+      console.log('登录成功，Token:', response.data.token);
+      // 使用 Context 的 login 保存 token，并跳转主页
+      login(response.data.token);
+      navigate('/');
+    } catch (err) {
+      console.error('登录失败:', err);
+      const msg =
+        err?.response?.data?.msg ||
+        err?.response?.data?.message ||
+        '登录失败，请稍后再试';
+      setError(msg);
+    }
   };
 
   return (
@@ -39,6 +55,7 @@ const LoginPage = () => {
         </div>
         <button type="submit">登录</button>
       </form>
+      {error && <p style={{ color: 'red' }}>{error}</p>}
     </div>
   );
 };

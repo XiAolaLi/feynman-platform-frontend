@@ -1,20 +1,36 @@
 import React, { useState } from 'react';
+import apiClient from '../api/axios';
+import { useNavigate } from 'react-router-dom';
 
 const RegisterPage = () => {
-  // 状态管理
-  const [username, setUsername] = useState('');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [formData, setFormData] = useState({
+    username: '',
+    email: '',
+    password: '',
+  });
+  const [error, setError] = useState('');
+  const navigate = useNavigate();
 
-  const handleSubmit = (event) => {
-    event.preventDefault();
-    console.log('正在尝试注册:', { username, email, password });
-    
-    // 存储用户信息到本地存储
-    localStorage.setItem('currentUser', JSON.stringify({ username, email }));
-    
-    // 刷新页面使布局组件获取最新用户信息
-    window.location.reload();
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+    setFormData((prev) => ({ ...prev, [name]: value }));
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    try {
+      const response = await apiClient.post('/users/register', formData);
+      console.log('注册成功:', response.data);
+      navigate('/login');
+    } catch (err) {
+      console.error('注册失败:', err);
+      const msg =
+        err?.response?.data?.msg ||
+        err?.response?.data?.message ||
+        '注册失败，请稍后再试';
+      setError(msg);
+    }
   };
 
   return (
@@ -24,35 +40,42 @@ const RegisterPage = () => {
         <div>
           <label htmlFor="username">用户名:</label>
           <input
+            name="username"
             type="text"
             id="username"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
+            value={formData.username}
+            onChange={handleChange}
+            placeholder="用户名"
             required
           />
         </div>
         <div>
           <label htmlFor="email">邮箱:</label>
           <input
+            name="email"
             type="email"
             id="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            value={formData.email}
+            onChange={handleChange}
+            placeholder="邮箱"
             required
           />
         </div>
         <div>
           <label htmlFor="password">密码:</label>
           <input
+            name="password"
             type="password"
             id="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
+            value={formData.password}
+            onChange={handleChange}
+            placeholder="密码"
             required
           />
         </div>
         <button type="submit">注册</button>
       </form>
+      {error && <p style={{ color: 'red' }}>{error}</p>}{}
     </div>
   );
 };
