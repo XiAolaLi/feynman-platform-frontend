@@ -1,73 +1,139 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import apiClient from '../api/axios';
-import ReactQuill from 'react-quill'; // 引入ReactQuill
-import 'react-quill/dist/quill.snow.css'; // 引入默认的雪花主题样式
+import MDEditor from '@uiw/react-md-editor'; // 引入 Markdown 编辑器
+
 
 function KnowledgePointFormPage() {
   const [title, setTitle] = useState('');
   const [content, setContent] = useState(''); // content现在将存储HTML
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(''); // 新增：处理加载/提交错误
   const { id } = useParams();
   const navigate = useNavigate();
   const isEditing = Boolean(id);
+
 
   // 使用 useEffect 来加载知识点数据（仅在编辑模式下）
   useEffect(() => {
     const fetchKnowledgePoint = async () => {
       if (isEditing) {
         try {
+          setLoading(true);
+          setError('');
+          console.log('正在加载知识点，ID:', id);
           const response = await apiClient.get(`/knowledge-points/${id}`);
-          setTitle(response.data.title);
-          setContent(response.data.content);
+          const kpData = response.data;
+          console.log('获取到的知识点数据:', kpData);
+          setTitle(kpData.title || '');
+          setContent(kpData.content || '');
         } catch (error) {
           console.error('加载知识点失败', error);
+          const errorMsg = error.response?.data?.msg || '加载失败，请刷新页面重试';
+          setError(errorMsg);
+          
+          // 如果是权限或不存在问题，3秒后跳转回首页
+          if (error.response?.status === 403 || error.response?.status === 404) {
+            setTimeout(() => {
+              navigate('/');
+            }, 3000);
+          }
+        } finally {
+          setLoading(false);
         }
       }
     };
     fetchKnowledgePoint();
-  }, [id, isEditing]); // 添加依赖项
+  }, [id, isEditing, navigate]); // 添加依赖项
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    // 注意：content现在是HTML，后端需要能处理HTML
-    const kpData = { title, content };
-    try {
+    setError('');
+    // 基础验证：标题和内容不能为空
+    if (!title.trim()) {
+      setError('请输入知识点标题');
+      return;
+    }
+    if (!content.trim()) {
+      setError('请输入知识点内容');
+      return;
+    }
+  try {
+      setLoading(true);
+      const kpData = { title, content };
+      
       if (isEditing) {
+        console.log('正在更新知识点，ID:', id);
         await apiClient.put(`/knowledge-points/${id}`, kpData);
+        alert('知识点更新成功！');
       } else {
         await apiClient.post('/knowledge-points', kpData);
+        alert('知识点创建成功！');
       }
+      
       navigate('/');
     } catch (error) {
       console.error('保存知识点失败', error);
+      const errorMsg = error.response?.data?.msg || '保存失败，请稍后重试';
+      setError(errorMsg);
+    } finally {
+      setLoading(false);
     }
   };
 
+  if (loading && isEditing) {
+    return (
+      <div style={{ padding: '1rem', textAlign: 'center' }}>
+        <p>加载中...</p>
+      </div>
+    );
+  }
+
   return (
-    <div>
+    <div style={{ padding: '1rem' }}>
       <h1>{isEditing ? '编辑知识点' : '新建知识点'}</h1>
+      
+      {error && (
+        <p style={{ color: 'red', marginBottom: '1rem' }}>
+          {error}
+        </p>
+      )}
+      
       <form onSubmit={handleSubmit}>
-        <div>
+        <div style={{ marginBottom: '1rem' }}>
           <label>标题:</label>
           <input
             type="text"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            style={{ width: '100%', padding: '8px' }}
+            style={{ width: '100%', padding: '8px', fontSize: '1rem' }}
+            required
+            disabled={loading}
           />
         </div>
-        <div style={{ marginTop: '1rem', marginBottom: '1rem' }}>
-          <label>内容:</label>
-          {/* 将 textarea 替换为 ReactQuill */}
-          <ReactQuill
-            theme="snow"
+        
+        <div style={{ marginBottom: '1rem' }}>
+          <label>内容（支持 Markdown 和 LaTeX 公式）:</label>
+          <MDEditor
             value={content}
             onChange={setContent}
-            style={{ height: '300px' }}
+            height={400}
+            preview="edit"
+            data-color-mode="light"
           />
         </div>
-        <button type="submit" style={{ marginTop: '4rem' }}>
-          {isEditing ? '更新' : '创建'}
+        
+        <button
+          type="submit"
+          disabled={loading}
+          style={{ 
+            padding: '8px 20px', 
+            fontSize: '1rem', 
+            cursor: loading ? 'not-allowed' : 'pointer',
+            opacity: loading ? 0.6 : 1
+          }}
+        >
+          {loading ? '处理中...' : (isEditing ? '更新' : '创建')}
         </button>
       </form>
     </div>

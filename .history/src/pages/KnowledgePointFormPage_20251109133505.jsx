@@ -1,0 +1,84 @@
+import { useState, useEffect } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
+import apiClient from '../api/axios';
+import MDEditor from '@uiw/react-md-editor'; // 引入 Markdown 编辑器
+
+
+function KnowledgePointFormPage() {
+  const [title, setTitle] = useState('');
+  const [content, setContent] = useState(''); // content现在将存储HTML
+  const [error, setError] = useState(''); // 新增：处理加载/提交错误
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const isEditing = Boolean(id);
+
+
+  
+
+  // 使用 useEffect 来加载知识点数据（仅在编辑模式下）
+  useEffect(() => {
+    const fetchKnowledgePoint = async () => {
+      if (isEditing) {
+        try {
+          const response = await apiClient.get(`/knowledge-points/${id}`);
+          setTitle(response.data.title);
+          setContent(response.data.content);
+        } catch (error) {
+          console.error('加载知识点失败', error);
+        }
+      }
+    };
+    fetchKnowledgePoint();
+  }, [id, isEditing]); // 添加依赖项
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    const kpData = { title, content };
+    try {
+      if (isEditing) {
+        await apiClient.put(`/knowledge-points/${id}`, kpData);
+      } else {
+        await apiClient.post('/knowledge-points', kpData);
+      }
+      navigate('/');
+    } catch (error) {
+      console.error('保存知识点失败', error);
+    }
+  };
+
+  return (
+    <div style={{ padding: '1rem' }}>
+      <h1>{isEditing ? '编辑知识点' : '新建知识点'}</h1>
+      <form onSubmit={handleSubmit}>
+        <div style={{ marginBottom: '1rem' }}>
+          <label>标题:</label>
+          <input
+            type="text"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            style={{ width: '100%', padding: '8px', fontSize: '1rem' }}
+            required
+          />
+        </div>
+        <div style={{ marginBottom: '1rem' }}>
+          <label>内容（支持 Markdown 和 LaTeX 公式）:</label>
+          {/* 替换为 Markdown 编辑器 */}
+          <MDEditor
+            value={content}
+            onChange={setContent}
+            height={400}
+            preview="edit" // 实时预览模式
+          />
+        </div>
+        <button
+          type="submit"
+          style={{ padding: '8px 20px', fontSize: '1rem', cursor: 'pointer' }}
+        >
+          {isEditing ? '更新' : '创建'}
+        </button>
+      </form>
+    </div>
+  );
+}
+
+export default KnowledgePointFormPage;

@@ -1,4 +1,3 @@
-// src/App.jsx
 import React from 'react';
 import { Routes, Route } from 'react-router-dom';
 import Layout from './components/Layout';
@@ -19,12 +18,8 @@ function App() {
         {/* 受保护的路由 */}
         <Route element={<ProtectedRoute />}>
           <Route path="/" element={<DashboardPage />} />
-          <Route element={<ProtectedRoute />}>
-          <Route path="/" element={<DashboardPage />} />
           <Route path="/kp/new" element={<KnowledgePointFormPage />} />
           <Route path="/kp/edit/:id" element={<KnowledgePointFormPage />} />
-        </Route>
-          {/* 未来其他受保护页面可放在这里 */}
         </Route>
       </Route>
     </Routes>

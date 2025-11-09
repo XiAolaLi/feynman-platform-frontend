@@ -1,0 +1,24 @@
+import axios from 'axios';
+
+        const apiClient = axios.create({
+            baseURL: 'http://localhost:3000/api',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+        });
+
+        // 添加一个请求拦截器
+        apiClient.interceptors.request.use(
+            (config) => {
+                const token = localStorage.getItem('token'); // 从localStorage获取token
+                if (token) {
+                    config.headers.Authorization = `Bearer ${token}`;
+                }
+                return config;
+            },
+            (error) => {
+                return Promise.reject(error);
+            }
+        );
+
+        export default apiClient;

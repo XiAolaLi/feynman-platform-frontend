@@ -12,7 +12,7 @@ import axios from 'axios';
             (config) => {
                 const token = localStorage.getItem('token'); // 从localStorage获取token
                 if (token) {
-                    config.headers['x-auth-token'] = token; // 将token添加到请求头
+                    config.headers.Authorization = `Bearer ${token}`;
                 }
                 return config;
             },
