@@ -204,6 +204,11 @@ const handleDelete = async (id) => {
                 <Link to={`/kp/edit/${kp._id}`}>
                   <button>编辑</button>
                 </Link>
+
+                <Link to={`/feynman/${kp._id}`}>
+                  开始复述
+                </Link>
+
                 {/* 删除按钮 */}
                 <button
                   onClick={() => handleDelete(kp._id)}
