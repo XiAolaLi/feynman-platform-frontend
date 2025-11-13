@@ -1,0 +1,516 @@
+// src/pages/FeynmanRecordPage.jsx
+import { useParams } from 'react-router-dom'; // 移除了未使用的 useNavigate
+import { useState, useEffect, useRef } from 'react';
+import apiClient from '../api/axios';
+import RecordRTC from 'recordrtc';
+
+function FeynmanRecordPage() {
+    const { id } = useParams();
+    // 移除了未使用的 navigate 变量
+    const [kpTitle, setKpTitle] = useState('');
+    const [kpContent, setKpContent] = useState('');
+    const [transcribedText, setTranscribedText] = useState('');
+    const [isUploading, setIsUploading] = useState(false);
+    const [isSaving, setIsSaving] = useState(false);
+    const [debugInfo, setDebugInfo] = useState('');
+    const [isRecording, setIsRecording] = useState(false);
+    const [audioUrl, setAudioUrl] = useState('');
+    const [recordingTime, setRecordingTime] = useState(0);
+    const [audioLevel, setAudioLevel] = useState(0);
+    const [showHistory, setShowHistory] = useState(false);
+    const [attempts, setAttempts] = useState([]);
+    
+    const recorderRef = useRef(null);
+    const streamRef = useRef(null);
+    const analyserRef = useRef(null);
+    const timerRef = useRef(null);
+    const audioContextRef = useRef(null);
+
+    useEffect(() => {
+        const fetchKpData = async () => {
+            try {
+                const response = await apiClient.get(`/knowledge-points/${id}`);
+                setKpTitle(response.data.title);
+                setKpContent(response.data.content);
+            } catch (error) {
+                console.error('获取知识点数据失败:', error);
+                setDebugInfo(`获取数据失败: ${error.message}`);
+            }
+        };
+        fetchKpData();
+    }, [id]);
+
+    // 初始化音频分析器
+    const setupAudioAnalyser = (stream) => {
+        try {
+            audioContextRef.current = new (window.AudioContext || window.webkitAudioContext)();
+            const analyser = audioContextRef.current.createAnalyser();
+            const microphone = audioContextRef.current.createMediaStreamSource(stream);
+            microphone.connect(analyser);
+            
+            analyser.fftSize = 256;
+            const bufferLength = analyser.frequencyBinCount;
+            const dataArray = new Uint8Array(bufferLength);
+            
+            analyserRef.current = analyser;
+            
+            // 实时更新音频电平
+            const updateAudioLevel = () => {
+                if (analyserRef.current && isRecording) {
+                    analyserRef.current.getByteFrequencyData(dataArray);
+                    let sum = 0;
+                    for (let i = 0; i < bufferLength; i++) {
+                        sum += dataArray[i];
+                    }
+                    const average = sum / bufferLength;
+                    setAudioLevel(Math.min(average / 128, 1)); // 标准化到 0-1
+                    requestAnimationFrame(updateAudioLevel);
+                }
+            };
+            updateAudioLevel();
+        } catch (error) {
+            console.warn('音频分析器初始化失败:', error);
+        }
+    };
+
+    const startRecording = async () => {
+        try {
+            setDebugInfo('请求麦克风权限...');
+            setRecordingTime(0);
+            setAudioLevel(0);
+            
+            const stream = await navigator.mediaDevices.getUserMedia({ 
+                audio: {
+                    channelCount: 1,
+                    sampleRate: 16000,
+                    sampleSize: 16,
+                    echoCancellation: true,
+                    noiseSuppression: true
+                } 
+            });
+            
+            streamRef.current = stream;
+            setupAudioAnalyser(stream);
+            
+            // 使用 RecordRTC 录制 WAV 格式
+            const recorder = new RecordRTC(stream, {
+                type: 'audio',
+                mimeType: 'audio/wav',
+                recorderType: RecordRTC.StereoAudioRecorder,
+                desiredSampRate: 16000,
+                numberOfAudioChannels: 1,
+                timeSlice: 1000,
+                ondataavailable: (blob) => {
+                    console.log('录制数据块:', blob.size);
+                }
+            });
+            
+            recorderRef.current = recorder;
+            recorder.startRecording();
+            setIsRecording(true);
+            setDebugInfo('🔴 录音中...');
+            
+            // 开始计时
+            timerRef.current = setInterval(() => {
+                setRecordingTime(prev => prev + 1);
+            }, 1000);
+            
+        } catch (error) {
+            console.error('开始录音失败:', error);
+            setDebugInfo(`录音失败: ${error.message}`);
+        }
+    };
+
+    const stopRecording = async () => {
+        if (recorderRef.current && isRecording) {
+            const recorder = recorderRef.current;
+            
+            recorder.stopRecording(async () => {
+                setIsRecording(false);
+                setDebugInfo('正在处理录音...');
+                
+                // 清理计时器和分析器
+                if (timerRef.current) {
+                    clearInterval(timerRef.current);
+                }
+                if (audioContextRef.current) {
+                    audioContextRef.current.close();
+                }
+                
+                const blob = recorder.getBlob();
+                console.log('RecordRTC 录制完成:', {
+                    size: blob.size,
+                    type: blob.type,
+                    duration: recordingTime
+                });
+                
+                // 创建播放URL
+                const url = URL.createObjectURL(blob);
+                setAudioUrl(url);
+                
+                // 上传音频
+                await uploadAudio(blob);
+                
+                // 清理流
+                if (streamRef.current) {
+                    streamRef.current.getTracks().forEach(track => track.stop());
+                }
+            });
+        }
+    };
+
+    const uploadAudio = async (audioBlob) => {
+        setIsUploading(true);
+        setTranscribedText('');
+        setDebugInfo('正在上传音频...');
+        
+        try {
+            console.log('上传音频详细信息:', {
+                size: audioBlob.size,
+                type: audioBlob.type,
+                duration: recordingTime
+            });
+
+            const audioFile = new File([audioBlob], `recording-${id}.wav`, { 
+                type: 'audio/wav'
+            });
+
+            const formData = new FormData();
+            formData.append('audio', audioFile);
+            formData.append('knowledgePointId', id);
+            formData.append('mimeType', 'audio/wav');
+
+            setDebugInfo(`上传中... (${(audioBlob.size/1024).toFixed(1)}KB)`);
+            
+            const response = await apiClient.post('/audio/transcribe', formData, {
+                headers: {
+                    'Content-Type': 'multipart/form-data',
+                },
+                timeout: 30000,
+            });
+            
+            console.log('服务器响应:', response.data);
+            
+            if (response.data.success) {
+                const result = response.data.result;
+                if (result && result.trim().length > 0) {
+                    setTranscribedText(result);
+                    setDebugInfo('识别成功！');
+                } else {
+                    setTranscribedText('');
+                    setDebugInfo('识别结果为空');
+                }
+            } else {
+                throw new Error(response.data.msg || '识别失败');
+            }
+            
+        } catch (error) {
+            console.error('上传或转录失败:', error);
+            setDebugInfo(`错误: ${error.message}`);
+            setTranscribedText('');
+        } finally {
+            setIsUploading(false);
+        }
+    };
+
+    const saveAttempt = async () => {
+        if (!transcribedText.trim()) {
+            alert('没有可保存的转录文本');
+            return;
+        }
+
+        setIsSaving(true);
+        try {
+            const response = await apiClient.post('/feynman-attempts', {
+                knowledgePointId: id,
+                transcribedText: transcribedText,
+                audioDuration: recordingTime
+            });
+
+            if (response.data.success) {
+                alert('复述记录保存成功！');
+                // 刷新历史记录
+                fetchAttempts();
+            } else {
+                throw new Error(response.data.msg || '保存失败');
+            }
+        } catch (error) {
+            console.error('保存复述记录失败:', error);
+            alert(`保存失败: ${error.message}`);
+        } finally {
+            setIsSaving(false);
+        }
+    };
+
+    const fetchAttempts = async () => {
+        try {
+            const response = await apiClient.get(`/feynman-attempts/knowledge-point/${id}`);
+            if (response.data.success) {
+                setAttempts(response.data.attempts);
+            }
+        } catch (error) {
+            console.error('获取复述记录失败:', error);
+        }
+    };
+
+    const formatTime = (seconds) => {
+        const mins = Math.floor(seconds / 60);
+        const secs = seconds % 60;
+        return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+    };
+
+    return (
+        <div style={{ padding: '20px', maxWidth: '800px', margin: '0 auto' }}>
+            <h1>复述知识点: {kpTitle}</h1>
+            
+            {/* 知识点内容预览 */}
+            <details style={{ marginBottom: '20px' }}>
+                <summary>📚 查看知识点内容</summary>
+                <div style={{ 
+                    background: '#f8f9fa', 
+                    padding: '15px', 
+                    borderRadius: '8px',
+                    marginTop: '10px',
+                    maxHeight: '200px',
+                    overflow: 'auto'
+                }}>
+                    {kpContent}
+                </div>
+            </details>
+            
+            {/* 录音控制区域 */}
+            <div style={{ 
+                marginBottom: '20px', 
+                padding: '20px', 
+                border: '2px solid #dee2e6',
+                borderRadius: '10px',
+                background: '#f8f9fa'
+            }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px' }}>
+                    <p><strong>录音状态:</strong> 
+                        <span style={{ 
+                            color: isRecording ? 'red' : 'blue',
+                            fontWeight: 'bold',
+                            marginLeft: '10px'
+                        }}>
+                            {isRecording ? '🔴 录音中...' : '⏸️ 已停止'}
+                        </span>
+                    </p>
+                    
+                    {isRecording && (
+                        <div style={{ 
+                            fontSize: '1.5rem', 
+                            fontWeight: 'bold',
+                            color: '#dc3545'
+                        }}>
+                            ⏱️ {formatTime(recordingTime)}
+                        </div>
+                    )}
+                </div>
+                
+                {/* 音频波形可视化 */}
+                {isRecording && (
+                    <div style={{ 
+                        height: '40px', 
+                        background: '#e9ecef',
+                        borderRadius: '5px',
+                        marginBottom: '15px',
+                        overflow: 'hidden',
+                        position: 'relative'
+                    }}>
+                        <div style={{
+                            height: '100%',
+                            width: `${audioLevel * 100}%`,
+                            background: 'linear-gradient(90deg, #28a745, #ffc107)',
+                            transition: 'width 0.1s ease',
+                            borderRadius: '5px'
+                        }} />
+                        <div style={{
+                            position: 'absolute',
+                            top: '50%',
+                            left: '50%',
+                            transform: 'translate(-50%, -50%)',
+                            color: '#495057',
+                            fontWeight: 'bold'
+                        }}>
+                            音量: {Math.round(audioLevel * 100)}%
+                        </div>
+                    </div>
+                )}
+                
+                <div style={{ display: 'flex', gap: '10px' }}>
+                    <button 
+                        onClick={startRecording} 
+                        disabled={isRecording || isUploading}
+                        style={{
+                            padding: '10px 20px',
+                            fontSize: '1rem',
+                            background: isRecording ? '#6c757d' : '#28a745',
+                            color: 'white',
+                            border: 'none',
+                            borderRadius: '5px',
+                            cursor: isRecording || isUploading ? 'not-allowed' : 'pointer'
+                        }}
+                    >
+                        🎤 {isRecording ? '录音中...' : '开始录音'}
+                    </button>
+                    <button 
+                        onClick={stopRecording} 
+                        disabled={!isRecording}
+                        style={{
+                            padding: '10px 20px',
+                            fontSize: '1rem',
+                            background: !isRecording ? '#6c757d' : '#dc3545',
+                            color: 'white',
+                            border: 'none',
+                            borderRadius: '5px',
+                            cursor: !isRecording ? 'not-allowed' : 'pointer'
+                        }}
+                    >
+                        ⏹️ 停止录音
+                    </button>
+                </div>
+            </div>
+
+            {/* 录音回放 */}
+            {audioUrl && (
+                <div style={{ marginBottom: '20px' }}>
+                    <p><strong>录音回放:</strong></p>
+                    <audio src={audioUrl} controls style={{ width: '100%' }} />
+                </div>
+            )}
+
+            {/* 转录结果区域 */}
+            <div style={{ marginBottom: '20px' }}>
+                <h2>📝 AI 转录结果:</h2>
+                {isUploading && (
+                    <div style={{ 
+                        padding: '15px', 
+                        background: '#fff3cd',
+                        border: '1px solid #ffeaa7',
+                        borderRadius: '5px',
+                        marginBottom: '10px'
+                    }}>
+                        🔄 正在处理音频... ({recordingTime}秒录音)
+                    </div>
+                )}
+                <div style={{ 
+                    border: '2px solid #dee2e6', 
+                    padding: '15px', 
+                    minHeight: '120px',
+                    background: '#f8f9fa',
+                    borderRadius: '8px',
+                    marginBottom: '10px'
+                }}>
+                    {transcribedText ? (
+                        <>
+                            <div style={{ 
+                                background: 'white', 
+                                padding: '15px', 
+                                borderRadius: '5px',
+                                border: '1px solid #dee2e6',
+                                marginBottom: '10px'
+                            }}>
+                                {transcribedText}
+                            </div>
+                            <button
+                                onClick={saveAttempt}
+                                disabled={isSaving}
+                                style={{
+                                    padding: '8px 16px',
+                                    background: '#007bff',
+                                    color: 'white',
+                                    border: 'none',
+                                    borderRadius: '5px',
+                                    cursor: isSaving ? 'not-allowed' : 'pointer'
+                                }}
+                            >
+                                {isSaving ? '保存中...' : '💾 保存复述记录'}
+                            </button>
+                        </>
+                    ) : (
+                        '转录结果将显示在这里'
+                    )}
+                </div>
+            </div>
+
+            {/* 历史记录 */}
+            <div style={{ marginBottom: '20px' }}>
+                <button
+                    onClick={() => {
+                        setShowHistory(!showHistory);
+                        if (!showHistory) fetchAttempts();
+                    }}
+                    style={{
+                        padding: '8px 16px',
+                        background: '#6c757d',
+                        color: 'white',
+                        border: 'none',
+                        borderRadius: '5px',
+                        cursor: 'pointer'
+                    }}
+                >
+                    {showHistory ? '隐藏' : '查看'}历史复述记录
+                </button>
+                
+                {showHistory && (
+                    <div style={{ 
+                        marginTop: '10px',
+                        border: '1px solid #dee2e6',
+                        borderRadius: '5px',
+                        padding: '15px',
+                        background: 'white'
+                    }}>
+                        <h3>📖 复述历史</h3>
+                        {attempts.length === 0 ? (
+                            <p>暂无复述记录</p>
+                        ) : (
+                            attempts.map((attempt, index) => (
+                                <div key={attempt._id} style={{
+                                    border: '1px solid #e9ecef',
+                                    padding: '10px',
+                                    marginBottom: '10px',
+                                    borderRadius: '5px',
+                                    background: index === 0 ? '#f8f9fa' : 'white'
+                                }}>
+                                    <div style={{ 
+                                        display: 'flex', 
+                                        justifyContent: 'space-between',
+                                        marginBottom: '5px'
+                                    }}>
+                                        <small>#{attempts.length - index}</small>
+                                        <small>{new Date(attempt.createdAt).toLocaleString()}</small>
+                                    </div>
+                                    <div style={{ marginBottom: '5px' }}>
+                                        <strong>复述内容:</strong> {attempt.transcribedText}
+                                    </div>
+                                    <div style={{ fontSize: '0.8rem', color: '#6c757d' }}>
+                                        时长: {attempt.audioDuration}秒
+                                    </div>
+                                </div>
+                            ))
+                        )}
+                    </div>
+                )}
+            </div>
+
+            {/* 调试信息 */}
+            <details style={{ marginTop: '20px' }}>
+                <summary>🔧 调试信息</summary>
+                <div style={{ 
+                    background: '#f8f9fa', 
+                    padding: '10px', 
+                    borderRadius: '5px',
+                    fontSize: '0.9rem'
+                }}>
+                    <p><strong>状态:</strong> {debugInfo}</p>
+                    <p><strong>录音时长:</strong> {recordingTime}秒</p>
+                    <p><strong>使用库:</strong> RecordRTC</p>
+                    <p><strong>知识点ID:</strong> {id}</p>
+                </div>
+            </details>
+        </div>
+    );
+}
+
+export default FeynmanRecordPage;
