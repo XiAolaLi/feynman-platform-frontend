@@ -1,12 +1,11 @@
 // src/pages/FeynmanRecordPage.jsx
-import { useParams } from 'react-router-dom'; // 移除了未使用的 useNavigate
-import { useState, useEffect, useRef } from 'react';
+import { useParams } from 'react-router-dom';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import apiClient from '../api/axios';
 import RecordRTC from 'recordrtc';
 
 function FeynmanRecordPage() {
     const { id } = useParams();
-    // 移除了未使用的 navigate 变量
     const [kpTitle, setKpTitle] = useState('');
     const [kpContent, setKpContent] = useState('');
     const [transcribedText, setTranscribedText] = useState('');
@@ -19,6 +18,10 @@ function FeynmanRecordPage() {
     const [audioLevel, setAudioLevel] = useState(0);
     const [showHistory, setShowHistory] = useState(false);
     const [attempts, setAttempts] = useState([]);
+    
+    // AI反馈相关状态
+    const [aiFeedback, setAiFeedback] = useState(null);
+    const [isEvaluating, setIsEvaluating] = useState(false);
     
     const recorderRef = useRef(null);
     const streamRef = useRef(null);
@@ -39,6 +42,47 @@ function FeynmanRecordPage() {
         };
         fetchKpData();
     }, [id]);
+
+    // 获取AI评价的函数
+const getAiEvaluation = useCallback(async (transcribed) => {
+    setIsEvaluating(true);
+    setAiFeedback(null);
+    try {
+        console.log('开始获取AI评价...');
+        
+        // 首先获取知识点的原始内容
+        const kpResponse = await apiClient.get(`/knowledge-points/${id}`);
+        const originalContent = kpResponse.data.content;
+        
+        console.log('发送AI评价请求:', {
+            originalContent: originalContent.substring(0, 100) + '...', // 只打印前100字符
+            transcribedText: transcribed.substring(0, 100) + '...'
+        });
+        
+        const feedbackResponse = await apiClient.post('/audio/evaluate', {
+            originalContent: originalContent,  // 这里改为 originalContent
+            transcribedText: transcribed
+        });
+
+        console.log('AI评价响应:', feedbackResponse.data);
+        
+        // 直接使用响应数据，不需要检查 success 字段
+        setAiFeedback(feedbackResponse.data);
+
+    } catch (error) {
+        console.error('获取AI评价失败:', error);
+        // 设置一个默认的错误反馈，避免页面空白
+        setAiFeedback({
+            polishedText: transcribed,
+            evaluation: '抱歉，AI评价服务暂时不可用。',
+            strengths: ['您的录音已成功转录'],
+            weaknesses: ['无法获取详细评价'],
+            score: 0
+        });
+    } finally {
+        setIsEvaluating(false);
+    }
+}, [id]);
 
     // 初始化音频分析器
     const setupAudioAnalyser = (stream) => {
@@ -78,6 +122,7 @@ function FeynmanRecordPage() {
             setDebugInfo('请求麦克风权限...');
             setRecordingTime(0);
             setAudioLevel(0);
+            setAiFeedback(null); // 开始新录音时清除之前的反馈
             
             const stream = await navigator.mediaDevices.getUserMedia({ 
                 audio: {
@@ -196,6 +241,8 @@ function FeynmanRecordPage() {
                 if (result && result.trim().length > 0) {
                     setTranscribedText(result);
                     setDebugInfo('识别成功！');
+                    // 触发AI评价
+                    await getAiEvaluation(result);
                 } else {
                     setTranscribedText('');
                     setDebugInfo('识别结果为空');
@@ -259,8 +306,16 @@ function FeynmanRecordPage() {
         return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
     };
 
+    // 渲染分数颜色
+    const getScoreColor = (score) => {
+        if (score >= 90) return '#28a745'; // 优秀 - 绿色
+        if (score >= 80) return '#17a2b8'; // 良好 - 蓝色
+        if (score >= 60) return '#ffc107'; // 及格 - 黄色
+        return '#dc3545'; // 不及格 - 红色
+    };
+
     return (
-        <div style={{ padding: '20px', maxWidth: '800px', margin: '0 auto' }}>
+        <div style={{ padding: '20px', maxWidth: '1000px', margin: '0 auto' }}>
             <h1>复述知识点: {kpTitle}</h1>
             
             {/* 知识点内容预览 */}
@@ -434,6 +489,157 @@ function FeynmanRecordPage() {
                 </div>
             </div>
 
+            {/* AI教练反馈区域 */}
+            <div style={{ marginBottom: '20px' }}>
+                <h2>🤖 AI 教练反馈</h2>
+                
+                {isEvaluating && (
+                    <div style={{ 
+                        padding: '20px', 
+                        background: '#e7f3ff',
+                        border: '2px solid #b8daff',
+                        borderRadius: '8px',
+                        textAlign: 'center'
+                    }}>
+                        <div style={{ fontSize: '2rem', marginBottom: '10px' }}>🧠</div>
+                        <h3>AI教练正在批阅您的答卷...</h3>
+                        <p>请稍等，正在分析您的复述内容</p>
+                    </div>
+                )}
+                
+                {aiFeedback && (
+                    <div style={{ 
+                        border: '2px solid #dee2e6',
+                        borderRadius: '10px',
+                        overflow: 'hidden'
+                    }}>
+                        {/* 评分头部 */}
+                        <div style={{
+                            background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+                            color: 'white',
+                            padding: '20px',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center'
+                        }}>
+                            <div>
+                                <h3 style={{ margin: 0, color: 'white' }}>AI评价报告</h3>
+                                <p style={{ margin: '5px 0 0 0', opacity: 0.9 }}>基于您的复述内容分析</p>
+                            </div>
+                            <div style={{ 
+                                textAlign: 'center',
+                                background: 'rgba(255,255,255,0.2)',
+                                padding: '15px',
+                                borderRadius: '10px',
+                                minWidth: '100px'
+                            }}>
+                                <div style={{ fontSize: '0.9rem', opacity: 0.9 }}>综合得分</div>
+                                <div style={{ 
+                                    fontSize: '2.5rem', 
+                                    fontWeight: 'bold',
+                                    color: getScoreColor(aiFeedback.score)
+                                }}>
+                                    {aiFeedback.score}
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* 反馈内容 */}
+                        <div style={{ padding: '20px', background: 'white' }}>
+                            <div style={{ display: 'flex', gap: '2rem', flexWrap: 'wrap' }}>
+                                {/* 左侧：润色文本和综合评价 */}
+                                <div style={{ flex: '2', minWidth: '300px' }}>
+                                    <div style={{ marginBottom: '20px' }}>
+                                        <h4 style={{ 
+                                            color: '#495057', 
+                                            borderBottom: '2px solid #007bff',
+                                            paddingBottom: '5px'
+                                        }}>
+                                            ✨ AI润色后的文本
+                                        </h4>
+                                        <div style={{ 
+                                            background: '#f8f9fa', 
+                                            padding: '15px', 
+                                            borderRadius: '5px',
+                                            border: '1px solid #e9ecef',
+                                            lineHeight: '1.6'
+                                        }}>
+                                            {aiFeedback.polishedText}
+                                        </div>
+                                    </div>
+
+                                    <div style={{ marginBottom: '20px' }}>
+                                        <h4 style={{ 
+                                            color: '#495057',
+                                            borderBottom: '2px solid #28a745',
+                                            paddingBottom: '5px'
+                                        }}>
+                                            📋 综合评价
+                                        </h4>
+                                        <div style={{ 
+                                            background: '#f8f9fa', 
+                                            padding: '15px', 
+                                            borderRadius: '5px',
+                                            border: '1px solid #e9ecef',
+                                            lineHeight: '1.6'
+                                        }}>
+                                            {aiFeedback.evaluation}
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* 右侧：优点和改进 */}
+                                <div style={{ flex: '1', minWidth: '250px' }}>
+                                    <div style={{ marginBottom: '20px' }}>
+                                        <h4 style={{ 
+                                            color: '#28a745',
+                                            borderBottom: '2px solid #28a745',
+                                            paddingBottom: '5px'
+                                        }}>
+                                            👍 优点
+                                        </h4>
+                                        <ul style={{ 
+                                            background: '#f8f9fa', 
+                                            padding: '15px 15px 15px 30px', 
+                                            borderRadius: '5px',
+                                            border: '1px solid #e9ecef'
+                                        }}>
+                                            {aiFeedback.strengths.map((item, index) => (
+                                                <li key={index} style={{ marginBottom: '8px', lineHeight: '1.4' }}>
+                                                    {item}
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    </div>
+
+                                    <div>
+                                        <h4 style={{ 
+                                            color: '#dc3545',
+                                            borderBottom: '2px solid #dc3545',
+                                            paddingBottom: '5px'
+                                        }}>
+                                            👇 待改进
+                                        </h4>
+                                        <ul style={{ 
+                                            background: '#f8f9fa', 
+                                            padding: '15px 15px 15px 30px', 
+                                            borderRadius: '5px',
+                                            border: '1px solid #e9ecef'
+                                        }}>
+                                            {aiFeedback.weaknesses.map((item, index) => (
+                                                <li key={index} style={{ marginBottom: '8px', lineHeight: '1.4' }}>
+                                                    {item}
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                )}
+            </div>
+
             {/* 历史记录 */}
             <div style={{ marginBottom: '20px' }}>
                 <button
@@ -495,20 +701,71 @@ function FeynmanRecordPage() {
             </div>
 
             {/* 调试信息 */}
-            <details style={{ marginTop: '20px' }}>
-                <summary>🔧 调试信息</summary>
-                <div style={{ 
-                    background: '#f8f9fa', 
-                    padding: '10px', 
-                    borderRadius: '5px',
-                    fontSize: '0.9rem'
-                }}>
-                    <p><strong>状态:</strong> {debugInfo}</p>
-                    <p><strong>录音时长:</strong> {recordingTime}秒</p>
-                    <p><strong>使用库:</strong> RecordRTC</p>
-                    <p><strong>知识点ID:</strong> {id}</p>
-                </div>
-            </details>
+            // 在 FeynmanRecordPage.jsx 的调试信息部分添加：
+<details style={{ marginTop: '20px' }}>
+    <summary>🔧 调试信息</summary>
+    <div style={{ 
+        background: '#f8f9fa', 
+        padding: '10px', 
+        borderRadius: '5px',
+        fontSize: '0.9rem'
+    }}>
+        <p><strong>状态:</strong> {debugInfo}</p>
+        <p><strong>录音时长:</strong> {recordingTime}秒</p>
+        <p><strong>使用库:</strong> RecordRTC</p>
+        <p><strong>知识点ID:</strong> {id}</p>
+        
+        // 更新调试信息部分的按钮
+<button
+    onClick={async () => {
+        try {
+            const response = await apiClient.get('/audio/check-agent-config');
+            console.log('Agent配置检查结果:', response.data);
+            alert(`Agent配置: ${response.data.success ? '正常' : '异常'}\nURL: ${response.data.config.agentUrl}`);
+        } catch (error) {
+            console.error('配置检查失败:', error);
+            alert('Agent配置检查失败: ' + error.message);
+        }
+    }}
+    style={{
+        padding: '5px 10px',
+        background: '#17a2b8',
+        color: 'white',
+        border: 'none',
+        borderRadius: '3px',
+        cursor: 'pointer',
+        marginTop: '10px'
+    }}
+>
+    检查Agent配置
+</button>
+
+<button
+    onClick={async () => {
+        try {
+            const response = await apiClient.get('/audio/test-agent');
+            console.log('Agent测试结果:', response.data);
+            alert(`Agent测试: ${response.data.success ? '成功' : '失败'}\n消息: ${response.data.message || response.data.error}`);
+        } catch (error) {
+            console.error('Agent测试失败:', error);
+            alert('Agent测试失败: ' + error.message);
+        }
+    }}
+    style={{
+        padding: '5px 10px',
+        background: '#28a745',
+        color: 'white',
+        border: 'none',
+        borderRadius: '3px',
+        cursor: 'pointer',
+        marginTop: '5px',
+        marginLeft: '10px'
+    }}
+>
+    测试Agent
+</button>
+    </div>
+</details>
         </div>
     );
 }
