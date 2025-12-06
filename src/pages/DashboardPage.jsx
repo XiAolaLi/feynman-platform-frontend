@@ -1,105 +1,265 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import apiClient from '../api/axios';
 import { Link } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
-import rehypeSanitize from 'rehype-sanitize';
+import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import mermaid from 'mermaid';
 import 'katex/dist/katex.min.css';
 
-// 创建独立的 Mermaid 组件
+// 预处理函数：确保脚本和危险标签被正确处理
+const preprocessContent = (content) => {
+  if (!content) return '';
+  
+  let processedContent = content;
+  
+  // 1. 处理 <script> 标签 - 替换为代码块
+  processedContent = processedContent.replace(
+    /(<script[\s\S]*?>[\s\S]*?<\/script>)/gi,
+    '```\n$1\n```'
+  );
+  
+  // 2. 处理危险的 on* 事件属性
+  processedContent = processedContent.replace(
+    /on\w+\s*=\s*["'][^"']*["']/gi,
+    (match) => {
+      // 将事件属性转换为代码块
+      return '\n```\n' + match + '\n```\n';
+    }
+  );
+  
+  // 3. 处理前面有1-3个空格的HTML标签
+  processedContent = processedContent.replace(
+    /^(\s{1,3})(<(\/)?(script|iframe|object|embed|link|style)[\s\S]*?>)/gmi,
+    (match, spaces, tag) => {
+      // 移除前面的空格，让标签能被正确识别和处理
+      return tag;
+    }
+  );
+  
+  // 4. 处理带有危险属性的标签
+  const dangerousAttributes = ['onerror', 'onload', 'onclick', 'onmouseover', 'onmouseout'];
+  dangerousAttributes.forEach(attr => {
+    const regex = new RegExp(`<([^>]*?)\\s+${attr}\\s*=\\s*["'][^"']*["'][^>]*?>`, 'gi');
+    processedContent = processedContent.replace(regex, (match, tagName) => {
+      // 移除危险属性
+      return `<${tagName}>`;
+    });
+  });
+  
+  return processedContent;
+};
+
+// 创建独立的 Mermaid 组件 - 修复版本
 function MermaidComponent({ code }) {
   const [svg, setSvg] = useState(null);
   const [error, setError] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  const containerId = useRef(`mermaid-${Math.random().toString(36).substr(2, 9)}`);
 
   useEffect(() => {
+    let isMounted = true;
+    let timeoutId;
+
     const renderMermaid = async () => {
       try {
-        if (typeof mermaid === 'undefined') {
-          setError('Mermaid 未正确加载');
-          return;
+        // 检查 mermaid 是否可用
+        if (typeof window === 'undefined') {
+          throw new Error('需要在浏览器环境中运行');
         }
 
-        const id = `mermaid-${Math.random().toString(36).substr(2, 9)}`;
-        const { svg } = await mermaid.render(id, code);
-        setSvg(svg);
-        setError(null);
+        if (typeof window.mermaid === 'undefined') {
+          // 动态加载 mermaid
+          try {
+            const mermaidModule = await import('mermaid');
+            window.mermaid = mermaidModule.default;
+          } catch (_loadErr) {
+            throw new Error('Mermaid 库加载失败');
+          }
+        }
+
+        // 清理代码
+        let cleanCode = code.trim();
+        
+        // 移除代码块标记
+        if (cleanCode.startsWith('```mermaid')) {
+          cleanCode = cleanCode.replace(/^```mermaid\s*/i, '').replace(/\s*```$/g, '');
+        }
+        
+        cleanCode = cleanCode.trim();
+        
+        if (!cleanCode) {
+          throw new Error('Mermaid 代码为空');
+        }
+
+        // 确保 mermaid 已初始化
+        if (!window.mermaid.initialized) {
+          window.mermaid.initialize({ 
+            startOnLoad: false,
+            theme: 'default',
+            securityLevel: 'loose'
+          });
+          window.mermaid.initialized = true;
+        }
+
+        // 渲染图表
+        const { svg } = await window.mermaid.render(containerId.current, cleanCode);
+        
+        if (isMounted) {
+          setSvg(svg);
+          setError(null);
+        }
       } catch (err) {
         console.error('Mermaid 渲染错误:', err);
-        setError(`图表渲染失败: ${err.message}`);
+        if (isMounted) {
+          setError(`图表渲染失败: ${err.message}`);
+          
+          // 重试机制
+          if (attempt < 2) {
+            timeoutId = setTimeout(() => {
+              if (isMounted) {
+                setAttempt(prev => prev + 1);
+              }
+            }, 1000);
+          }
+        }
       }
     };
 
-    renderMermaid();
-  }, [code]);
+    // 延迟渲染，确保组件已挂载
+    const timer = setTimeout(() => {
+      renderMermaid();
+    }, 100);
+
+    return () => {
+      isMounted = false;
+      clearTimeout(timer);
+      if (timeoutId) clearTimeout(timeoutId);
+    };
+  }, [code, attempt]);
 
   if (error) {
     return (
-      <div style={{ color: 'red', border: '1px solid red', padding: '10px' }}>
-        {error}
-        <div>原始代码: {code}</div>
+      <div style={{ 
+        color: '#dc3545', 
+        border: '1px solid #f8d7da', 
+        padding: '15px',
+        background: '#f8d7da',
+        borderRadius: '6px',
+        margin: '15px 0'
+      }}>
+        <div style={{ fontWeight: 'bold', marginBottom: '8px', display: 'flex', alignItems: 'center' }}>
+          <span style={{ marginRight: '8px' }}>⚠️</span>
+          <span>图表无法渲染</span>
+        </div>
+        <div style={{ fontSize: '0.85rem', color: '#721c24', marginBottom: '10px' }}>
+          错误: {error}
+        </div>
+        <details style={{ fontSize: '0.8rem' }}>
+          <summary style={{ cursor: 'pointer', color: '#0056b3' }}>查看原始代码</summary>
+          <pre style={{ 
+            background: '#f1f1f1', 
+            padding: '10px', 
+            overflow: 'auto',
+            fontSize: '0.75rem',
+            marginTop: '8px',
+            border: '1px solid #ddd',
+            borderRadius: '4px'
+          }}>
+            {code.length > 1000 ? code.substring(0, 1000) + '...' : code}
+          </pre>
+        </details>
       </div>
     );
   }
 
   if (!svg) {
-    return <div style={{ color: 'blue' }}>渲染图表中...</div>;
+    return (
+      <div style={{ 
+        textAlign: 'center', 
+        padding: '30px',
+        color: '#6c757d',
+        background: '#f8f9fa',
+        borderRadius: '6px',
+        margin: '15px 0',
+        border: '1px dashed #dee2e6'
+      }}>
+        <div style={{ marginBottom: '15px', fontSize: '1.2rem' }}>⏳</div>
+        <div style={{ fontWeight: '500', marginBottom: '8px' }}>正在渲染图表...</div>
+        <div style={{ fontSize: '0.85rem' }}>
+          {attempt > 0 ? `第 ${attempt + 1} 次尝试` : '初始化中'}
+        </div>
+      </div>
+    );
   }
 
   return (
     <div 
-      dangerouslySetInnerHTML={{ __html: svg }} 
-      style={{ textAlign: 'center' }}
+      className="mermaid-diagram"
+      dangerouslySetInnerHTML={{ __html: svg }}
+      style={{ 
+        textAlign: 'center',
+        overflow: 'auto',
+        maxWidth: '100%',
+        margin: '20px 0',
+        padding: '20px',
+        border: '2px solid #e9ecef',
+        borderRadius: '8px',
+        background: 'white',
+        boxShadow: '0 2px 8px rgba(0,0,0,0.1)'
+      }}
     />
   );
 }
 
-// 文本清理函数 - 完全避免控制字符
-const cleanTextContent = (text) => {
+// 专门用于标题的清理
+const cleanTitle = (text) => {
   if (!text) return '';
   
-  let cleaned = text;
-  
-  // 方法1: 使用字符范围（避免控制字符）
-  cleaned = cleaned
-    // 移除零宽空格
-    .replace(/\u200B/g, '')
-    .replace(/\u200C/g, '')
-    .replace(/\u200D/g, '')
-    .replace(/\uFEFF/g, '')
-    // 移除其他不可见字符
-    .replace(/\u2060/g, '')
-    .replace(/\u2061/g, '')
-    .replace(/\u2062/g, '')
-    .replace(/\u2063/g, '')
-    .replace(/\u2064/g, '');
-  
-  // 方法2: 使用更安全的方式移除控制字符
-  // 只保留可见字符和常见空白字符
-  cleaned = cleaned
-    .split('')
-    .filter(char => {
-      const code = char.charCodeAt(0);
-      // 保留：正常字符、空格、制表符、换行符
-      return (code >= 32 && code <= 126) ||  // 基本拉丁字符
-             (code >= 160 && code <= 55295) || // 其他常见字符
-             (code >= 57344 && code <= 65533) || // 更多字符
-             code === 9 ||  // 制表符
-             code === 10 || // 换行符
-             code === 13;   // 回车符
-    })
-    .join('');
-  
-  // 规范化空格
-  cleaned = cleaned
+  // 移除潜在的危险字符
+  const cleaned = String(text)
+    .replace(/[<>&'"`]/g, '')
     .replace(/\s+/g, ' ')
     .trim();
   
   return cleaned;
 };
 
+// 自定义 sanitize schema，确保过滤所有危险元素
+const customSanitizeSchema = {
+  ...defaultSchema,
+  tagNames: [...(defaultSchema.tagNames || []), 'math', 'mi', 'mn', 'mo', 'mrow', 'msup', 'msub', 'mfrac', 'msqrt', 'mtable', 'mtr', 'mtd', 'semantics', 'annotation'],
+  attributes: {
+    ...defaultSchema.attributes,
+    '*': [...(defaultSchema.attributes?.['*'] || []), 'className', 'style'],
+    'span': [...(defaultSchema.attributes?.span || []), 'className', 'style'],
+    'code': [...(defaultSchema.attributes?.code || []), 'className', 'style'],
+    'pre': [...(defaultSchema.attributes?.pre || []), 'className', 'style'],
+    'img': [...(defaultSchema.attributes?.img || []), 'src', 'alt', 'title', 'width', 'height', 'style'],
+    'a': [...(defaultSchema.attributes?.a || []), 'href', 'title', 'target', 'rel', 'style'],
+  },
+  protocols: {
+    ...defaultSchema.protocols,
+    href: [...(defaultSchema.protocols?.href || []), 'http', 'https', 'mailto'],
+    src: [...(defaultSchema.protocols?.src || []), 'http', 'https', 'data'],
+  },
+  clobberPrefix: '',
+  strip: ['script', 'style', 'iframe', 'object', 'embed', 'link', 'meta[charset]', 'meta[http-equiv]'],
+  clobber: [],
+  ancestors: {
+    ...defaultSchema.ancestors,
+    tbody: ['table'],
+    thead: ['table'],
+    tfoot: ['table'],
+    tr: ['table', 'thead', 'tbody', 'tfoot'],
+    td: ['tr'],
+    th: ['tr'],
+  },
+};
+
+// 主组件
 function DashboardPage() {
   const [knowledgePoints, setKnowledgePoints] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -133,13 +293,21 @@ function DashboardPage() {
     fetchKnowledgePoints();
   }, []);
 
+  // 初始化 mermaid
   useEffect(() => {
-    mermaid.initialize({ 
-      startOnLoad: true,
-      theme: 'default'
-    });
-    mermaid.contentLoaded();
-  }, [knowledgePoints]);
+    if (typeof window !== 'undefined') {
+      try {
+        mermaid.initialize({ 
+          startOnLoad: false,
+          theme: 'default',
+          securityLevel: 'loose'
+        });
+        mermaid.initialized = true;
+      } catch (err) {
+        console.error('Mermaid 初始化失败:', err);
+      }
+    }
+  }, []);
 
   // 删除逻辑
   const handleDelete = async (id) => {
@@ -180,72 +348,335 @@ function DashboardPage() {
     }
   };
 
-  if (loading) return <p>加载中...</p>;
-  if (error) return <p style={{ color: 'red' }}>{error}</p>;
+  if (loading) return (
+    <div style={{ 
+      padding: '40px', 
+      textAlign: 'center',
+      fontSize: '1.2rem',
+      color: '#666'
+    }}>
+      加载中...
+    </div>
+  );
+  
+  if (error) return (
+    <div style={{ 
+      padding: '20px', 
+      color: '#dc3545',
+      background: '#f8d7da',
+      border: '1px solid #f5c6cb',
+      borderRadius: '5px',
+      margin: '20px'
+    }}>
+      {error}
+    </div>
+  );
 
   return (
-    <div>
-      <h1>我的知识点</h1>
-      <Link to="/kp/new">
-        <button>+ 新建知识点</button>
-      </Link>
+    <div style={{ padding: '20px', maxWidth: '1200px', margin: '0 auto' }}>
+      <div style={{ 
+        display: 'flex', 
+        justifyContent: 'space-between', 
+        alignItems: 'center',
+        marginBottom: '30px',
+        paddingBottom: '15px',
+        borderBottom: '2px solid #f0f0f0'
+      }}>
+        <h1 style={{ margin: 0, color: '#333' }}>我的知识点</h1>
+        <Link to="/kp/new">
+          <button style={{ 
+            padding: '10px 20px', 
+            background: '#28a745', 
+            color: 'white',
+            border: 'none',
+            borderRadius: '5px',
+            cursor: 'pointer',
+            fontSize: '1rem',
+            fontWeight: '500',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px'
+          }}>
+            <span style={{ fontSize: '1.2rem' }}>+</span>
+            新建知识点
+          </button>
+        </Link>
+      </div>
 
-      <div style={{ marginTop: '20px' }}>
+      <div>
         {knowledgePoints.length === 0 ? (
-          <p>你还没有任何知识点，快去创建一个吧！</p>
+          <div style={{ 
+            padding: '40px 20px', 
+            textAlign: 'center', 
+            background: '#f8f9fa',
+            borderRadius: '10px',
+            border: '2px dashed #dee2e6'
+          }}>
+            <div style={{ fontSize: '3rem', marginBottom: '20px', color: '#6c757d' }}>📚</div>
+            <h3 style={{ color: '#6c757d', marginBottom: '10px' }}>暂无知识点</h3>
+            <p style={{ color: '#868e96', marginBottom: '20px' }}>
+              你还没有任何知识点，快去创建一个吧！
+            </p>
+            <Link to="/kp/new">
+              <button style={{ 
+                padding: '10px 20px', 
+                background: '#007bff', 
+                color: 'white',
+                border: 'none',
+                borderRadius: '5px',
+                cursor: 'pointer'
+              }}>
+                创建第一个知识点
+              </button>
+            </Link>
+          </div>
         ) : (
-          <ul>
+          <div style={{ 
+            display: 'grid', 
+            gridTemplateColumns: 'repeat(auto-fill, minmax(500px, 1fr))',
+            gap: '20px'
+          }}>
             {knowledgePoints.map((kp) => (
-              <li key={kp._id} style={{ border: '1px solid #ccc', margin: '10px', padding: '10px' }}>
-                <h2>{cleanTextContent(kp.title)}</h2>
+              <div key={kp._id} style={{ 
+                border: '1px solid #e0e0e0', 
+                padding: '20px',
+                borderRadius: '10px',
+                background: 'white',
+                boxShadow: '0 2px 10px rgba(0,0,0,0.05)',
+                display: 'flex',
+                flexDirection: 'column',
+                height: '100%'
+              }}>
+                <h2 style={{ 
+                  marginTop: 0, 
+                  marginBottom: '15px',
+                  color: '#333',
+                  fontSize: '1.5rem',
+                  borderBottom: '2px solid #f0f0f0',
+                  paddingBottom: '10px',
+                  flexShrink: 0
+                }}>
+                  {cleanTitle(kp.title)}
+                </h2>
+                
                 {/* 渲染 Markdown + 公式 */}
                 <div
                   className="markdown-content"
-                  style={{ background: '#f9f9f9', padding: '10px', borderRadius: '5px' }}
+                  style={{ 
+                    flex: 1,
+                    overflow: 'hidden',
+                    padding: '15px',
+                    borderRadius: '8px',
+                    marginBottom: '15px',
+                    border: '1px solid #f0f0f0',
+                    background: '#fafafa',
+                    maxHeight: '400px',
+                    overflowY: 'auto'
+                  }}
                 >
-                  {/* 使用清理后的内容进行渲染 */}
+                  {/* 使用预处理后的内容进行渲染 */}
                   <ReactMarkdown
                     remarkPlugins={[remarkGfm, remarkMath]}
-                    rehypePlugins={[rehypeKatex, rehypeSanitize]}
-                    style={{ lineHeight: 1.8 }}
+                    rehypePlugins={[
+                      rehypeKatex,
+                      [rehypeSanitize, customSanitizeSchema]
+                    ]}
                     components={{
                       code({ className, children, ...props }) {
                         const match = /language-(\w+)/.exec(className || '');
-                        // 清理代码内容中的特殊字符
-                        const codeContent = cleanTextContent(String(children).replace(/\n$/, ''));
+                        const codeContent = String(children).replace(/\n$/, '');
                         
                         if (match && match[1] === 'mermaid') {
                           return <MermaidComponent code={codeContent} />;
                         }
                         
+                        // 检查代码块中是否包含危险内容
+                        const cleanedCode = String(children)
+                          .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
+                          .replace(/on\w+\s*=\s*["'][^"']*["']/gi, '');
+                        
                         return (
-                          <code className={className} {...props}>
-                            {children}
+                          <code 
+                            className={className} 
+                            {...props}
+                            style={{ 
+                              background: '#2d2d2d', 
+                              color: '#f8f8f2',
+                              padding: '8px',
+                              borderRadius: '4px',
+                              fontFamily: '"Fira Code", "Courier New", monospace',
+                              fontSize: '0.9em',
+                              display: 'block',
+                              overflowX: 'auto',
+                              margin: '10px 0'
+                            }}
+                          >
+                            {cleanedCode}
                           </code>
                         );
+                      },
+                      // 数学公式渲染
+                      math({ children }) {
+                        return (
+                          <div style={{ 
+                            textAlign: 'center',
+                            margin: '1.5rem 0',
+                            overflowX: 'auto',
+                            padding: '15px',
+                            background: 'white',
+                            borderRadius: '6px',
+                            border: '1px solid #e0e0e0',
+                            boxShadow: '0 1px 3px rgba(0,0,0,0.1)'
+                          }}>
+                            {children}
+                          </div>
+                        );
+                      },
+                      inlineMath({ children }) {
+                        return (
+                          <span style={{ 
+                            fontFamily: 'KaTeX_Math, KaTeX_Main, Times New Roman, serif',
+                            fontSize: '1.1em',
+                            color: '#d63384',
+                            backgroundColor: '#f8f9fa',
+                            padding: '0 2px',
+                            borderRadius: '3px'
+                          }}>
+                            {children}
+                          </span>
+                        );
+                      },
+                      // 添加对危险标签的处理（三重保障）
+                      script() {
+                        return null;
+                      },
+                      img({ ...props }) {
+                        const safeProps = { ...props };
+                        delete safeProps.onerror;
+                        delete safeProps.onload;
+                        delete safeProps.onclick;
+                        safeProps.loading = 'lazy';
+                        safeProps.referrerPolicy = 'no-referrer';
+                        return <img {...safeProps} style={{ maxWidth: '100%', height: 'auto' }} />;
+                      },
+                      iframe() {
+                        return null;
+                      },
+                      style() {
+                        return null;
+                      },
+                      link() {
+                        return null;
+                      },
+                      a({ href, children, ...props }) {
+                        const safeProps = { ...props };
+                        delete safeProps.onclick;
+                        delete safeProps.onmouseover;
+                        delete safeProps.onmouseout;
+                        return (
+                          <a 
+                            href={href} 
+                            {...safeProps}
+                            target="_blank"
+                            rel="noopener noreferrer nofollow"
+                            style={{ color: '#007bff' }}
+                          >
+                            {children}
+                          </a>
+                        );
+                      },
+                      // 处理所有可能的危险元素
+                      '*': ({ node, ...props }) => {
+                        // 检查并移除所有危险属性
+                        const safeProps = { ...props };
+                        
+                        // 移除所有以 on 开头的事件属性
+                        Object.keys(safeProps).forEach(key => {
+                          if (key.startsWith('on') && key.length > 2) {
+                            delete safeProps[key];
+                          }
+                        });
+                        
+                        // 移除危险属性
+                        delete safeProps.onerror;
+                        delete safeProps.onload;
+                        delete safeProps.onclick;
+                        delete safeProps.onmouseover;
+                        delete safeProps.onmouseout;
+                        
+                        // 使用默认的渲染方式
+                        return React.createElement(node.tagName, safeProps);
                       }
                     }}
                   >
-                    {cleanTextContent(kp.content)}
+                    {preprocessContent(kp.content)}
                   </ReactMarkdown>
                 </div>
-                <Link to={`/kp/edit/${kp._id}`}>
-                  <button>编辑</button>
-                </Link>
+                
+                <div style={{ 
+                  marginTop: 'auto',
+                  paddingTop: '15px',
+                  borderTop: '1px solid #f0f0f0',
+                  display: 'flex',
+                  gap: '10px',
+                  flexWrap: 'wrap',
+                  justifyContent: 'center'
+                }}>
+                  <Link to={`/kp/edit/${kp._id}`}>
+                    <button style={{ 
+                      padding: '8px 16px', 
+                      background: '#6c757d', 
+                      color: 'white',
+                      border: 'none',
+                      borderRadius: '4px',
+                      cursor: 'pointer',
+                      fontSize: '0.9rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '5px'
+                    }}>
+                      ✏️ 编辑
+                    </button>
+                  </Link>
 
-                <Link to={`/feynman/${kp._id}`}>
-                  开始复述
-                </Link>
+                  <Link to={`/feynman/${kp._id}`}>
+                    <button style={{ 
+                      padding: '8px 16px', 
+                      background: '#28a745', 
+                      color: 'white',
+                      border: 'none',
+                      borderRadius: '4px',
+                      cursor: 'pointer',
+                      fontSize: '0.9rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '5px'
+                    }}>
+                      🎤 开始复述
+                    </button>
+                  </Link>
 
-                <button
-                  onClick={() => handleDelete(kp._id)}
-                  style={{ marginLeft: '10px', background: 'red' }}
-                >
-                  删除
-                </button>
-              </li>
+                  <button
+                    onClick={() => handleDelete(kp._id)}
+                    style={{ 
+                      padding: '8px 16px', 
+                      background: '#dc3545', 
+                      color: 'white',
+                      border: 'none',
+                      borderRadius: '4px',
+                      cursor: 'pointer',
+                      fontSize: '0.9rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '5px'
+                    }}
+                  >
+                    🗑️ 删除
+                  </button>
+                </div>
+              </div>
             ))}
-          </ul>
+          </div>
         )}
       </div>
     </div>
