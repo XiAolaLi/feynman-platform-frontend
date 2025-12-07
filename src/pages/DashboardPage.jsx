@@ -656,6 +656,23 @@ function DashboardPage() {
                     </button>
                   </Link>
 
+                  <Link to={`/quiz/${kp._id}`}>
+                  <button style={{ 
+                    padding: '8px 16px', 
+                    background: '#17a2b8', 
+                    color: 'white',
+                    border: 'none',
+                    borderRadius: '4px',
+                    cursor: 'pointer',
+                    fontSize: '0.9rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '5px'
+                    }}>
+                      📝 开始测评
+                      </button>
+                  </Link>
+
                   <button
                     onClick={() => handleDelete(kp._id)}
                     style={{ 

@@ -7,6 +7,7 @@ import RegisterPage from './pages/RegisterPage';
 import DashboardPage from './pages/DashboardPage';
 import KnowledgePointFormPage from './pages/KnowledgePointFormPage'; 
 import FeynmanRecordPage from './pages/FeynmanRecordPage'; 
+import QuizPage from './pages/QuizPage';
 
 function App() {
   return (
@@ -22,6 +23,7 @@ function App() {
           <Route path="/kp/new" element={<KnowledgePointFormPage />} />
           <Route path="/kp/edit/:id" element={<KnowledgePointFormPage />} />
           <Route path="/feynman/:id" element={<FeynmanRecordPage />} />
+          <Route path="/quiz/:id" element={<QuizPage />} />
         </Route>
       </Route>
     </Routes>
