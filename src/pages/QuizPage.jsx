@@ -173,45 +173,71 @@ function QuizPage() {
                 updateReviewStatus(true);
             }
         } else if (question.type === 'short-answer') {
-            if (!shortAnswer.trim()) {
-                alert('请输入你的答案！');
-                return;
-            }
-            
-            setIsLoading(true);
+    if (!shortAnswer.trim()) {
+        alert('请输入你的答案！');
+        return;
+    }
+    
+    setIsLoading(true);
+    try {
+        const response = await apiClient.post('/ai/grade-answer', {
+            question: question.question,
+            answerKeyPoints: question.answer_key_points || [],
+            studentAnswer: shortAnswer
+        });
+        
+        console.log('AI评分结果:', response.data);
+        
+        const isCorrect = response.data.isCorrect;  // 获取 isCorrect
+        setResult({
+            isCorrect: isCorrect,
+            explanation: response.data.explanation || 'AI评分结果'
+        });
+        
+        if (!isCorrect) {
+            // 添加到复习列表
             try {
-                const response = await apiClient.post('/ai/grade-answer', {
-                    question: question.question,
-                    answerKeyPoints: question.answer_key_points || [],
-                    studentAnswer: shortAnswer
+                await apiClient.post('/review-list', {
+                    knowledgePointId: id,
+                    title: knowledgePoint.title,
+                    content: knowledgePoint.content,
+                    difficulty: selectedDifficulty
                 });
-                
-                console.log('AI评分结果:', response.data);
-                
-                setResult({
-                    isCorrect: response.data.isCorrect,
-                    explanation: response.data.explanation || 'AI评分结果'
-                });
-                
-                if (!response.data.isCorrect) {
-                    updateReviewStatus(true);
-                }
+                console.log('已添加到复习列表');
             } catch (error) {
-                console.error('AI评分失败:', error);
-                const isCorrect = shortAnswer.length > 20;
-                setResult({
-                    isCorrect: isCorrect,
-                    explanation: 'AI评分服务暂时不可用，使用简单判断。'
-                });
-                
-                if (!isCorrect) {
-                    updateReviewStatus(true);
-                }
-            } finally {
-                setIsLoading(false);
+                console.error('添加到复习列表失败:', error);
             }
+            updateReviewStatus(true);
         }
-    };
+    } catch (error) {
+        console.error('AI评分失败:', error);
+        const isCorrect = shortAnswer.length > 20;
+        setResult({
+            isCorrect: isCorrect,
+            explanation: 'AI评分服务暂时不可用，使用简单判断。'
+        });
+        
+        if (!isCorrect) {
+            // 添加到复习列表
+            try {
+                await apiClient.post('/review-list', {
+                    knowledgePointId: id,
+                    title: knowledgePoint.title,
+                    content: knowledgePoint.content,
+                    difficulty: selectedDifficulty
+                });
+                console.log('已添加到复习列表');
+            } catch (error) {
+                console.error('添加到复习列表失败:', error);
+            }
+            updateReviewStatus(true);
+        }
+    } finally {
+        setIsLoading(false);
+    }
+}
+  
+};
 
     const updateReviewStatus = async (needsReview) => {
         try {
