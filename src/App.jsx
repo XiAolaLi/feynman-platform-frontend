@@ -8,8 +8,10 @@ import DashboardPage from './pages/DashboardPage';
 import KnowledgePointFormPage from './pages/KnowledgePointFormPage';
 import FeynmanRecordPage from './pages/FeynmanRecordPage';
 import QuizPage from './pages/QuizPage';
-import ReviewListPage from './pages/ReviewListPage'; // 新增
-import HomePage from './pages/HomePage'; // 需要创建这个页面
+import ReviewListPage from './pages/ReviewListPage';
+import HomePage from './pages/HomePage';
+import AgentPage from './pages/AgentPage';
+import GraphPage from './pages/GraphPage'; // 新增导入
 
 function App() {
   return (
@@ -22,13 +24,14 @@ function App() {
       <Route element={<ProtectedRoute />}>
         <Route element={<SidebarLayout />}>
           <Route path="/" element={<HomePage />} />
-          <Route path="/knowledge-points" element={<DashboardPage />} /> {/* 原来的主页改为知识点列表 */}
+          <Route path="/knowledge-points" element={<DashboardPage />} />
           <Route path="/kp/new" element={<KnowledgePointFormPage />} />
           <Route path="/kp/edit/:id" element={<KnowledgePointFormPage />} />
           <Route path="/feynman/:id" element={<FeynmanRecordPage />} />
           <Route path="/quiz/:id" element={<QuizPage />} />
-          <Route path="/review-list" element={<ReviewListPage />} /> {/* 新增复习列表路由 */}
-          {/* 可以根据需要添加更多路由 */}
+          <Route path="/review-list" element={<ReviewListPage />} />
+          <Route path="/agent" element={<AgentPage />} />
+          <Route path="/graph" element={<GraphPage />} /> {/* 确保路由存在 */}
         </Route>
       </Route>
     </Routes>
