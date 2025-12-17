@@ -7,13 +7,14 @@ function SidebarLayout() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  // 导航菜单项 - 添加知识图谱链接
+  // 导航菜单项 - 添加知识图谱和3D视界链接
   const menuItems = [
     { path: '/', label: '🏠 首页', icon: '' },
     { path: '/knowledge-points', label: '📚 我的知识点', icon: '' },
     { path: '/review-list', label: '🔄 复习列表', icon: '' },
     { path: '/agent', label: '🤖 AI助手', icon: '' },
-    { path: '/graph', label: '🧠 知识图谱', icon: '' }, // 新增知识图谱菜单项
+    { path: '/graph', label: '🧠 知识图谱', icon: '' },
+    { path: '/3d-world', label: '🌌 3D视界', icon: '' }, // 新增3D视界菜单项
   ];
 
   // 处理退出登录
