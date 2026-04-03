@@ -1,80 +1,32 @@
-// src/pages/GraphPage.jsx
 import { useEffect, useState, useRef, useCallback, useMemo } from 'react';
-import apiClient from '../api/axios';
 import ReactECharts from 'echarts-for-react';
 import { useNavigate } from 'react-router-dom';
+// 请确保你的apiClient路径正确，若路径不同请自行调整
+import apiClient from '../api/axios';
 
 function GraphPage() {
+    // 基础状态（保留原有所有状态）
     const [option, setOption] = useState({});
     const [loading, setLoading] = useState(true);
     const [graphStats, setGraphStats] = useState({ nodes: 0, edges: 0 });
     const [searchTerm, setSearchTerm] = useState('');
     const [graphData, setGraphData] = useState({ nodes: [], links: [] });
+    const [filteredData, setFilteredData] = useState({ nodes: [], links: [] }); // 搜索过滤后的数据
     const navigate = useNavigate();
     const chartRef = useRef(null);
     
-    // 状态管理
+    // 拖拽&布局状态（保留原有）
     const [isDragging, setIsDragging] = useState(false);
     const [draggingNodeId, setDraggingNodeId] = useState(null);
     const [originalLinks, setOriginalLinks] = useState([]);
     const [nodePositions, setNodePositions] = useState(new Map());
     const [layoutMode, setLayoutMode] = useState('force'); // 'force' | 'circular' | 'radial' | 'grid'
 
-    useEffect(() => {
-        const fetchData = async () => {
-            try {
-                const response = await apiClient.get('/graph/knowledge-map');
-                const data = response.data;
-                console.log('知识图谱数据:', data);
-                
-                setGraphData(data);
-                setGraphStats({
-                    nodes: data.nodes.length,
-                    edges: data.links.length
-                });
-                setOriginalLinks(data.links);
-
-                // 为每个节点生成初始位置
-                const positions = new Map();
-                data.nodes.forEach(node => {
-                    positions.set(node.id, {
-                        x: Math.random() * 700 + 100,
-                        y: Math.random() * 500 + 100
-                    });
-                });
-
-                // 初始化为力导向布局
-                const chartOption = createChartOption(data, positions, 'force');
-                setOption(chartOption);
-                setNodePositions(positions);
-                setLoading(false);
-            } catch (error) {
-                console.error('获取图谱数据失败', error);
-                setLoading(false);
-            }
-        };
-        fetchData();
-    }, []);
-
-    // 计算节点度数
-    const calculateNodeDegrees = useCallback((nodes, links) => {
-        const nodeMap = new Map();
-        nodes.forEach(node => {
-            nodeMap.set(node.id, { ...node, degree: 0 });
-        });
-
-        links.forEach(link => {
-            const sourceNode = nodeMap.get(link.source);
-            const targetNode = nodeMap.get(link.target);
-            if (sourceNode) sourceNode.degree = (sourceNode.degree || 0) + 1;
-            if (targetNode) targetNode.degree = (targetNode.degree || 0) + 1;
-        });
-
-        return Array.from(nodeMap.values());
-    }, []);
-
-    // 创建图表配置
+    // 【关键】先定义createChartOption，解决暂时性死区问题（在使用它的useEffect之前定义）
+    // 创建图表配置（集成搜索高亮，保留原有所有布局逻辑）
     const createChartOption = useCallback((data, positions, layoutType) => {
+        const term = searchTerm.toLowerCase().trim();
+        
         const baseOption = {
             backgroundColor: '#f8f9fa',
             tooltip: {
@@ -104,17 +56,16 @@ function GraphPage() {
             series: [
                 {
                     type: 'graph',
-                    // 修改：圆形和辐射布局使用固定坐标
                     layout: layoutType === 'none' ? 'none' : layoutType,
                     data: data.nodes.map(node => {
                         const nodeData = {
                             ...node,
-                            fixed: layoutType === 'none',  // 固定坐标模式时设为固定
+                            fixed: layoutType === 'none',
                             draggable: true,
                             symbolSize: node.symbolSize || 30
                         };
 
-                        // 如果已有位置，使用该位置
+                        // 使用已有节点位置
                         if (positions.has(node.id)) {
                             const pos = positions.get(node.id);
                             nodeData.x = pos.x;
@@ -130,7 +81,20 @@ function GraphPage() {
                         return val.symbolSize || 30;
                     },
                     itemStyle: {
+                        // 搜索结果高亮：红色节点+金色边框
                         color: function(params) {
+                            const term = searchTerm.toLowerCase().trim();
+                            const isMatch = term && (
+                                params.data.name.toLowerCase().includes(term) ||
+                                (params.data.value && params.data.value.toLowerCase().includes(term))
+                            );
+                            
+                            // 匹配节点高亮色
+                            if (isMatch) {
+                                return '#ff6b6b';
+                            }
+                            
+                            // 普通节点原有配色
                             const colors = [
                                 '#5470c6', '#91cc75', '#fac858', '#ee6666',
                                 '#73c0de', '#3ba272', '#fc8452', '#9a60b4',
@@ -138,8 +102,28 @@ function GraphPage() {
                             ];
                             return colors[params.dataIndex % colors.length];
                         },
-                        borderColor: '#fff',
-                        borderWidth: 2,
+                        borderColor: function(params) {
+                            const term = searchTerm.toLowerCase().trim();
+                            // 匹配节点金色边框
+                            if (term && (
+                                params.data.name.toLowerCase().includes(term) ||
+                                (params.data.value && params.data.value.toLowerCase().includes(term))
+                            )) {
+                                return '#ffd700';
+                            }
+                            return '#fff';
+                        },
+                        borderWidth: function(params) {
+                            const term = searchTerm.toLowerCase().trim();
+                            // 匹配节点加粗边框
+                            if (term && (
+                                params.data.name.toLowerCase().includes(term) ||
+                                (params.data.value && params.data.value.toLowerCase().includes(term))
+                            )) {
+                                return 4;
+                            }
+                            return 2;
+                        },
                         shadowColor: 'rgba(0, 0, 0, 0.1)',
                         shadowBlur: 10
                     },
@@ -174,7 +158,7 @@ function GraphPage() {
             ]
         };
 
-        // 根据不同布局类型添加特定配置
+        // 原有四种布局配置（完整保留）
         switch(layoutType) {
             case 'force':
                 baseOption.series[0].force = {
@@ -196,19 +180,16 @@ function GraphPage() {
                 }));
                 break;
             case 'grid':
-                // 网格布局使用计算好的固定坐标
                 const cols = Math.ceil(Math.sqrt(data.nodes.length));
                 baseOption.series[0].data = data.nodes.map((node, index) => {
                     const hasPosition = positions && positions.has(node.id);
                     let x, y;
                     
                     if (hasPosition) {
-                        // 使用已有的位置
                         const pos = positions.get(node.id);
                         x = pos.x;
                         y = pos.y;
                     } else {
-                        // 计算初始网格位置
                         x = 150 + (index % cols) * 200;
                         y = 100 + Math.floor(index / cols) * 150;
                     }
@@ -217,23 +198,21 @@ function GraphPage() {
                         ...node,
                         x: x,
                         y: y,
-                        fixed: true,  // 网格布局设为固定
+                        fixed: true,
                         draggable: true,
                         symbolSize: node.symbolSize || 30
                     };
                 });
                 break;
             case 'none':
-                // 固定坐标模式 - 拖拽后的状态
                 baseOption.series[0].data = data.nodes.map((node, index) => {
                     const nodeData = {
                         ...node,
-                        fixed: true,  // 固定，这样不会自动布局
+                        fixed: true,
                         draggable: true,
                         symbolSize: node.symbolSize || 30
                     };
 
-                    // 如果已有位置，使用该位置
                     if (positions.has(node.id)) {
                         const pos = positions.get(node.id);
                         nodeData.x = pos.x;
@@ -246,9 +225,101 @@ function GraphPage() {
         }
 
         return baseOption;
+    }, [searchTerm]); // 依赖搜索词，实现搜索高亮动态更新
+
+    // 原有：初始化加载图谱数据
+    useEffect(() => {
+        const fetchData = async () => {
+            try {
+                const response = await apiClient.get('/graph/knowledge-map');
+                const data = response.data;
+                console.log('知识图谱数据:', data);
+                
+                setGraphData(data);
+                setOriginalLinks(data.links);
+                setFilteredData(data); // 初始化过滤数据为完整数据
+                
+                setGraphStats({
+                    nodes: data.nodes.length,
+                    edges: data.links.length
+                });
+
+                // 初始化节点位置
+                const positions = new Map();
+                data.nodes.forEach(node => {
+                    positions.set(node.id, {
+                        x: Math.random() * 700 + 100,
+                        y: Math.random() * 500 + 100
+                    });
+                });
+
+                const chartOption = createChartOption(data, positions, 'force');
+                setOption(chartOption);
+                setNodePositions(positions);
+                setLoading(false);
+            } catch (error) {
+                console.error('获取图谱数据失败', error);
+                setLoading(false);
+            }
+        };
+        fetchData();
+    }, [createChartOption]);
+
+    // 新增：搜索过滤逻辑（不影响原有功能）
+    useEffect(() => {
+        if (!graphData.nodes || graphData.nodes.length === 0) return;
+
+        const term = searchTerm.toLowerCase().trim();
+        if (!term) {
+            // 搜索词为空，恢复完整数据
+            setFilteredData(graphData);
+            const chartOption = createChartOption(graphData, nodePositions, layoutMode);
+            setOption(chartOption);
+            return;
+        }
+
+        // 过滤匹配节点（名称/内容包含搜索词）
+        const matchedNodes = graphData.nodes.filter(node => 
+            node.name.toLowerCase().includes(term) || 
+            (node.value && node.value.toLowerCase().includes(term))
+        );
+        
+        // 过滤关联（仅保留匹配节点之间的关联）
+        const matchedNodeIds = new Set(matchedNodes.map(node => node.id));
+        const matchedLinks = graphData.links.filter(link => 
+            matchedNodeIds.has(link.source) && matchedNodeIds.has(link.target)
+        );
+        
+        // 更新过滤后的数据
+        const newFilteredData = {
+            nodes: matchedNodes,
+            links: matchedLinks
+        };
+        setFilteredData(newFilteredData);
+        
+        // 更新图表为过滤后的数据
+        const chartOption = createChartOption(newFilteredData, nodePositions, layoutMode);
+        setOption(chartOption);
+    }, [searchTerm, graphData, nodePositions, layoutMode, createChartOption]);
+
+    // 原有：计算节点度数
+    const calculateNodeDegrees = useCallback((nodes, links) => {
+        const nodeMap = new Map();
+        nodes.forEach(node => {
+            nodeMap.set(node.id, { ...node, degree: 0 });
+        });
+
+        links.forEach(link => {
+            const sourceNode = nodeMap.get(link.source);
+            const targetNode = nodeMap.get(link.target);
+            if (sourceNode) sourceNode.degree = (sourceNode.degree || 0) + 1;
+            if (targetNode) targetNode.degree = (targetNode.degree || 0) + 1;
+        });
+
+        return Array.from(nodeMap.values());
     }, []);
 
-    // 处理节点拖拽开始
+    // 原有：拖拽开始逻辑 - 已修复语法错误
     const handleDragStart = useCallback((params) => {
         if (params.componentType === 'series' && params.dataType === 'node') {
             const nodeId = params.data.id;
@@ -275,7 +346,7 @@ function GraphPage() {
                     
                     return {
                         ...node,
-                        fixed: !isDraggingNode, // 非拖拽节点固定
+                        fixed: !isDraggingNode,
                         draggable: true,
                         itemStyle: {
                             ...node.itemStyle,
@@ -300,11 +371,10 @@ function GraphPage() {
         }
     }, [originalLinks]);
 
-    // 处理节点拖拽结束
+    // 原有：拖拽结束逻辑
     const handleDragEnd = useCallback(() => {
         console.log('结束拖拽节点:', draggingNodeId);
         
-        // 清除拖拽状态
         setIsDragging(false);
         setDraggingNodeId(null);
         
@@ -312,14 +382,12 @@ function GraphPage() {
             const chartInstance = chartRef.current.getEchartsInstance();
             const currentOption = chartInstance.getOption();
             
-            // 获取当前所有节点的实际位置
+            // 保存拖拽后节点位置
             const positions = new Map();
             const updatedNodes = currentOption.series[0].data.map(node => {
-                // 保存节点当前位置（最重要的一步！）
                 if (node.x && node.y) {
                     positions.set(node.id, { x: node.x, y: node.y });
                 } else if (nodePositions.has(node.id)) {
-                    // 如果没有新位置，使用原有位置
                     positions.set(node.id, nodePositions.get(node.id));
                 }
                 
@@ -340,41 +408,32 @@ function GraphPage() {
                 };
             });
             
-            // 保存所有节点位置（包括未拖拽的节点）
+            // 补全未拖拽节点的位置
             updatedNodes.forEach(node => {
                 if (!positions.has(node.id) && nodePositions.has(node.id)) {
                     positions.set(node.id, nodePositions.get(node.id));
                 }
             });
             
-            // 重要：立即更新节点位置状态
             setNodePositions(positions);
             
-            // 根据当前布局模式重新渲染
+            // 根据当前布局重新渲染
             if (layoutMode === 'grid' || layoutMode === 'circular' || layoutMode === 'radial') {
-                // 对于网格、圆形、辐射布局，使用固定坐标模式并保留当前位置
                 const newOption = createChartOption(
-                    { 
-                        nodes: graphData.nodes,  // 使用原始节点数据
-                        links: originalLinks 
-                    },
-                    positions,  // 传入拖拽后的位置
-                    'none'  // 强制使用固定坐标模式
+                    { nodes: filteredData.nodes, links: filteredData.links },
+                    positions,
+                    'none'
                 );
                 
-                // 确保使用固定坐标
                 newOption.series[0].layout = 'none';
-                
-                // 为每个节点设置拖拽后的位置
-                newOption.series[0].data = graphData.nodes.map(node => {
+                newOption.series[0].data = filteredData.nodes.map(node => {
                     const nodeData = {
                         ...node,
-                        fixed: true,  // 设为固定，这样不会回到原位置
+                        fixed: true,
                         draggable: true,
                         symbolSize: node.symbolSize || 30
                     };
                     
-                    // 使用拖拽后的位置
                     if (positions.has(node.id)) {
                         const pos = positions.get(node.id);
                         nodeData.x = pos.x;
@@ -384,11 +443,9 @@ function GraphPage() {
                     return nodeData;
                 });
                 
-                // 应用新配置
                 chartInstance.setOption(newOption, true);
                 setOption(newOption);
             } else {
-                // 力导向布局保持原有逻辑
                 chartInstance.setOption({
                     series: [{
                         ...currentOption.series[0],
@@ -402,7 +459,7 @@ function GraphPage() {
                     }]
                 }, false);
                 
-                // 触发轻微的重新布局
+                // 轻微重新布局
                 setTimeout(() => {
                     chartInstance.dispatchAction({
                         type: 'forceLayout',
@@ -414,11 +471,10 @@ function GraphPage() {
                 }, 100);
             }
         }
-        
         console.log('拖拽状态已清除');
-    }, [draggingNodeId, layoutMode, originalLinks, nodePositions, graphData, createChartOption]);
+    }, [draggingNodeId, layoutMode, filteredData, nodePositions, createChartOption]);
 
-    // 强制退出拖拽模式
+    // 原有：强制退出拖拽模式
     const exitDragMode = useCallback(() => {
         console.log('强制退出拖拽模式');
         
@@ -466,23 +522,19 @@ function GraphPage() {
         }
     }, [nodePositions]);
 
-    // 切换布局模式
+    // 原有：切换布局模式
     const changeLayout = useCallback((newLayout) => {
         console.log('切换布局模式:', newLayout);
         
-        // 先退出拖拽模式
         exitDragMode();
-        
         setLayoutMode(newLayout);
         
         if (chartRef.current) {
             const chartInstance = chartRef.current.getEchartsInstance();
-            
-            // 获取当前所有节点的位置
             const currentOption = chartInstance.getOption();
             const currentNodes = currentOption.series[0]?.data || [];
             
-            // 收集当前所有节点的位置
+            // 收集当前节点位置
             const currentPositions = new Map();
             currentNodes.forEach(node => {
                 if (node.x && node.y) {
@@ -490,12 +542,10 @@ function GraphPage() {
                 }
             });
             
-            // 根据新布局重新计算位置
+            // 计算新布局位置
             const positions = new Map();
-            
-            // 如果已经有位置（从拖拽或其他操作中获取），优先使用现有位置
             let hasCustomPositions = false;
-            graphData.nodes.forEach(node => {
+            filteredData.nodes.forEach(node => {
                 if (currentPositions.has(node.id)) {
                     positions.set(node.id, currentPositions.get(node.id));
                     hasCustomPositions = true;
@@ -505,15 +555,15 @@ function GraphPage() {
                 }
             });
             
-            // 如果没有自定义位置，则按布局算法计算位置
+            // 无自定义位置时，按布局算法生成
             if (!hasCustomPositions) {
-                const degrees = calculateNodeDegrees(graphData.nodes, graphData.links);
+                const degrees = calculateNodeDegrees(filteredData.nodes, filteredData.links);
                 
-                graphData.nodes.forEach((node, index) => {
+                filteredData.nodes.forEach((node, index) => {
                     switch(newLayout) {
                         case 'circular':
                             const radius = 300;
-                            const angle = (2 * Math.PI * index) / graphData.nodes.length;
+                            const angle = (2 * Math.PI * index) / filteredData.nodes.length;
                             positions.set(node.id, {
                                 x: 400 + radius * Math.cos(angle),
                                 y: 300 + radius * Math.sin(angle)
@@ -523,14 +573,14 @@ function GraphPage() {
                             const sortedNodes = [...degrees].sort((a, b) => b.degree - a.degree);
                             const nodeIndex = sortedNodes.findIndex(d => d.id === node.id);
                             const radialRadius = 200 + (nodeIndex < 5 ? 0 : (nodeIndex - 5) * 40);
-                            const radialAngle = (2 * Math.PI * nodeIndex) / graphData.nodes.length;
+                            const radialAngle = (2 * Math.PI * nodeIndex) / filteredData.nodes.length;
                             positions.set(node.id, {
                                 x: 400 + radialRadius * Math.cos(radialAngle),
                                 y: 300 + radialRadius * Math.sin(radialAngle)
                             });
                             break;
                         case 'grid':
-                            const cols = Math.ceil(Math.sqrt(graphData.nodes.length));
+                            const cols = Math.ceil(Math.sqrt(filteredData.nodes.length));
                             const row = Math.floor(index / cols);
                             const col = index % cols;
                             positions.set(node.id, {
@@ -553,27 +603,26 @@ function GraphPage() {
                 });
             }
             
-            // 创建新配置
+            // 应用新布局
             const newOption = createChartOption(
-                { nodes: graphData.nodes, links: originalLinks },
+                { nodes: filteredData.nodes, links: filteredData.links },
                 positions,
                 newLayout
             );
-            
-            // 应用新配置
             chartInstance.setOption(newOption, true);
             setNodePositions(positions);
             setOption(newOption);
         }
-    }, [graphData, exitDragMode, nodePositions, originalLinks, calculateNodeDegrees, createChartOption]);
+    }, [filteredData, exitDragMode, nodePositions, calculateNodeDegrees, createChartOption]);
 
-    // 重置布局
+    // 原有：重置布局
     const resetLayout = useCallback(() => {
         console.log('重置布局');
         exitDragMode();
-        changeLayout(layoutMode); // 重新应用当前布局
+        changeLayout(layoutMode);
     }, [layoutMode, changeLayout, exitDragMode]);
 
+    // 原有：节点点击跳转编辑页
     const onChartClick = useCallback((params) => {
         if (params.componentType === 'series' && params.dataType === 'node') {
             const nodeId = params.data.id;
@@ -581,18 +630,16 @@ function GraphPage() {
         }
     }, [navigate]);
 
-    // 图表事件处理
+    // 原有：图表事件绑定
     const onChartEvents = useMemo(() => ({
         'click': onChartClick,
         'dragend': handleDragEnd,
     }), [onChartClick, handleDragEnd]);
 
-    // 初始化图表事件
+    // 原有：初始化图表鼠标按下事件
     useEffect(() => {
         if (chartRef.current && !loading) {
             const chartInstance = chartRef.current.getEchartsInstance();
-            
-            // 监听鼠标按下事件
             chartInstance.on('mousedown', function(params) {
                 if (params.componentType === 'series' && params.dataType === 'node') {
                     handleDragStart(params);
@@ -601,7 +648,7 @@ function GraphPage() {
         }
     }, [loading, handleDragStart]);
 
-    // 导出图谱数据
+    // 原有：导出图谱数据（导出完整原始数据，不受搜索过滤影响）
     const exportGraphData = () => {
         const dataStr = JSON.stringify(graphData, null, 2);
         const dataUri = 'data:application/json;charset=utf-8,'+ encodeURIComponent(dataStr);
@@ -613,7 +660,7 @@ function GraphPage() {
         linkElement.click();
     };
 
-    // 清理事件监听
+    // 原有：清理图表事件监听
     useEffect(() => {
         return () => {
             if (chartRef.current) {
@@ -623,6 +670,7 @@ function GraphPage() {
         };
     }, []);
 
+    // 加载中状态（原有样式）
     if (loading) {
         return (
             <div style={{ 
@@ -640,7 +688,8 @@ function GraphPage() {
         );
     }
 
-    const nodesWithDegrees = calculateNodeDegrees(graphData.nodes, graphData.links);
+    // 计算过滤后节点的度数并排序（原有逻辑）
+    const nodesWithDegrees = calculateNodeDegrees(filteredData.nodes, filteredData.links);
     const sortedNodes = [...nodesWithDegrees].sort((a, b) => (b.degree || 0) - (a.degree || 0));
 
     return (
@@ -651,7 +700,7 @@ function GraphPage() {
             background: 'white',
             minHeight: '100vh'
         }}>
-            {/* 头部区域 */}
+            {/* 头部区域：保留原有统计+新增搜索框 */}
             <div style={{ 
                 marginBottom: '30px',
                 paddingBottom: '20px',
@@ -679,6 +728,7 @@ function GraphPage() {
                         </p>
                     </div>
                     
+                    {/* 原有：统计信息（知识点数、关联数、平均关联度） */}
                     <div style={{ 
                         background: '#f8f9fa', 
                         padding: '15px', 
@@ -687,7 +737,7 @@ function GraphPage() {
                     }}>
                         <div style={{ textAlign: 'center' }}>
                             <div style={{ fontSize: '2rem', fontWeight: 'bold', color: '#007bff' }}>
-                                {graphStats.nodes}
+                                {filteredData.nodes.length}
                             </div>
                             <div style={{ color: '#6c757d', fontSize: '0.9rem' }}>知识点</div>
                         </div>
@@ -698,7 +748,7 @@ function GraphPage() {
                         }}>
                             <div style={{ textAlign: 'center', flex: 1 }}>
                                 <div style={{ fontSize: '1.5rem', fontWeight: 'bold', color: '#28a745' }}>
-                                    {graphStats.edges}
+                                    {filteredData.links.length}
                                 </div>
                                 <div style={{ color: '#6c757d', fontSize: '0.8rem' }}>关联</div>
                             </div>
@@ -709,7 +759,7 @@ function GraphPage() {
                             }}></div>
                             <div style={{ textAlign: 'center', flex: 1 }}>
                                 <div style={{ fontSize: '1.5rem', fontWeight: 'bold', color: '#ff6b6b' }}>
-                                    {Math.round(graphStats.edges / Math.max(graphStats.nodes, 1) * 100) / 100}
+                                    {Math.round(filteredData.links.length / Math.max(filteredData.nodes.length, 1) * 100) / 100}
                                 </div>
                                 <div style={{ color: '#6c757d', fontSize: '0.8rem' }}>平均关联度</div>
                             </div>
@@ -717,13 +767,14 @@ function GraphPage() {
                     </div>
                 </div>
                 
-                {/* 搜索和操作栏 */}
+                {/* 搜索+布局+操作按钮（集成搜索框，保留原有所有按钮） */}
                 <div style={{ 
                     display: 'flex', 
                     gap: '15px', 
                     marginTop: '20px',
                     flexWrap: 'wrap'
                 }}>
+                    {/* 新增：搜索框 */}
                     <div style={{ flex: 1, minWidth: '300px' }}>
                         <input
                             type="text"
@@ -740,9 +791,19 @@ function GraphPage() {
                                 transition: 'border-color 0.3s'
                             }}
                         />
+                        {/* 新增：搜索结果数量提示 */}
+                        {searchTerm && (
+                            <div style={{ 
+                                marginTop: 8, 
+                                fontSize: 14, 
+                                color: '#6c757d' 
+                            }}>
+                                找到 {filteredData.nodes.length} 个匹配的知识点
+                            </div>
+                        )}
                     </div>
                     
-                    {/* 布局模式选择器 */}
+                    {/* 原有：布局选择器 */}
                     <div style={{
                         display: 'flex',
                         gap: '10px',
@@ -771,7 +832,7 @@ function GraphPage() {
                         </select>
                     </div>
                     
-                    {/* 操作按钮 */}
+                    {/* 原有：操作按钮（导出、重置、退出拖拽） */}
                     <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
                         {isDragging && (
                             <button
@@ -829,7 +890,7 @@ function GraphPage() {
                 </div>
             </div>
 
-            {/* 拖拽状态提示 */}
+            {/* 原有：拖拽状态提示 */}
             {isDragging && (
                 <div style={{
                     position: 'fixed',
@@ -855,7 +916,7 @@ function GraphPage() {
                 </div>
             )}
 
-            {/* 当前布局模式提示 */}
+            {/* 原有：当前布局提示 */}
             <div style={{
                 position: 'fixed',
                 top: '70px',
@@ -875,7 +936,7 @@ function GraphPage() {
                 }
             </div>
 
-            {/* 主图表区域 */}
+            {/* 原有：主图表区域 */}
             <div style={{ 
                 border: '2px solid #e9ecef',
                 borderRadius: '12px',
@@ -899,7 +960,7 @@ function GraphPage() {
                 />
             </div>
 
-            {/* 节点列表和说明 */}
+            {/* 原有：重要知识点列表 + 功能特性说明 */}
             <div style={{ display: 'flex', gap: '30px', flexWrap: 'wrap' }}>
                 <div style={{ flex: 1, minWidth: '300px' }}>
                     <div style={{ 
@@ -943,7 +1004,13 @@ function GraphPage() {
                                     }}
                                 >
                                     <div>
-                                        <div style={{ fontWeight: 'bold', color: '#333' }}>
+                                        <div style={{ 
+                                            fontWeight: 'bold', 
+                                            // 搜索匹配项高亮
+                                            color: searchTerm && node.name.toLowerCase().includes(searchTerm.toLowerCase()) 
+                                                ? '#ff6b6b' 
+                                                : '#333'
+                                        }}>
                                             {index + 1}. {node.name}
                                         </div>
                                         <div style={{ 
@@ -991,6 +1058,12 @@ function GraphPage() {
                             margin: 0
                         }}>
                             <li style={{ padding: '10px 0', borderBottom: '1px solid #e9ecef' }}>
+                                <strong>🔍 搜索功能：</strong>
+                                <div style={{ color: '#666', marginTop: '5px' }}>
+                                    支持按名称和内容搜索知识点，匹配结果会高亮显示（红色节点+金色边框）
+                                </div>
+                            </li>
+                            <li style={{ padding: '10px 0', borderBottom: '1px solid #e9ecef' }}>
                                 <strong>🎯 智能拖拽模式：</strong>
                                 <div style={{ color: '#666', marginTop: '5px' }}>
                                     拖拽节点时自动进入，只有被拖拽节点移动。
@@ -1025,7 +1098,7 @@ function GraphPage() {
                 </div>
             </div>
 
-            {/* 调试信息 */}
+            {/* 原有：调试信息 */}
             <details style={{ marginTop: '30px' }}>
                 <summary style={{ 
                     cursor: 'pointer', 
@@ -1053,12 +1126,12 @@ function GraphPage() {
                                 marginTop: '5px'
                             }}>
                                 {JSON.stringify({
-                                    nodes: graphData.nodes.map(n => ({ 
+                                    nodes: filteredData.nodes.map(n => ({ 
                                         name: n.name, 
                                         id: n.id.substring(0, 8),
                                         degree: nodesWithDegrees.find(nd => nd.id === n.id)?.degree || 0
                                     })),
-                                    links: graphData.links.map(l => ({ 
+                                    links: filteredData.links.map(l => ({ 
                                         source: l.source.substring(0, 8), 
                                         target: l.target.substring(0, 8),
                                         value: l.value || 1.0
@@ -1066,22 +1139,25 @@ function GraphPage() {
                                 }, null, 2)}
                             </pre>
                         </div>
+
                         <div>
                             <strong>状态信息:</strong>
                             <ul style={{ marginTop: '5px', paddingLeft: '20px' }}>
-                                <li>节点总数: {graphStats.nodes}</li>
-                                <li>边总数: {graphStats.edges}</li>
+                                <li>节点总数: {filteredData.nodes.length}</li>
+                                <li>边总数: {filteredData.links.length}</li>
                                 <li>当前布局: {
                                     layoutMode === 'force' ? '力导向布局' :
                                     layoutMode === 'circular' ? '圆形布局' :
                                     layoutMode === 'radial' ? '辐射布局' : '网格布局'
                                 }</li>
+                                <li>搜索关键词: {searchTerm || '无'}</li>
                                 <li>拖拽状态: {isDragging ? `正在拖拽节点: ${draggingNodeId?.substring(0, 8)}...` : '空闲'}</li>
                                 <li>操作提示: {isDragging ? '点击"退出拖拽"按钮退出拖拽模式' : '可拖拽节点或切换布局模式'}</li>
                             </ul>
                             <button
                                 onClick={() => {
                                     console.log('完整图谱数据:', graphData);
+                                    console.log('过滤后数据:', filteredData);
                                     console.log('节点度数:', nodesWithDegrees);
                                     console.log('节点位置:', Array.from(nodePositions.entries()));
                                     console.log('当前布局模式:', layoutMode);

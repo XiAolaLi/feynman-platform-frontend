@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react'; // 添加 useMemo
 import apiClient from '../api/axios';
 import { Link } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
@@ -264,6 +264,33 @@ function DashboardPage() {
   const [knowledgePoints, setKnowledgePoints] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [searchTerm, setSearchTerm] = useState(''); // 新增：搜索词状态
+  const [searchMode, setSearchMode] = useState('title'); // 新增：搜索模式：title/content/both
+
+  // 使用 useMemo 缓存搜索结果，避免每次重新计算
+  const filteredKnowledgePoints = useMemo(() => {
+    if (!searchTerm.trim()) {
+      return knowledgePoints;
+    }
+    
+    const term = searchTerm.toLowerCase().trim();
+    
+    return knowledgePoints.filter(kp => {
+      const titleMatch = kp.title?.toLowerCase().includes(term);
+      const contentMatch = kp.content?.toLowerCase().includes(term);
+      
+      switch (searchMode) {
+        case 'title':
+          return titleMatch;
+        case 'content':
+          return contentMatch;
+        case 'both':
+          return titleMatch || contentMatch;
+        default:
+          return titleMatch;
+      }
+    });
+  }, [knowledgePoints, searchTerm, searchMode]);
 
   useEffect(() => {
     const fetchKnowledgePoints = async () => {
@@ -403,8 +430,174 @@ function DashboardPage() {
         </Link>
       </div>
 
+      {/* 新增：搜索区域 */}
+      <div style={{ 
+        marginBottom: '30px',
+        padding: '20px',
+        background: '#f8f9fa',
+        borderRadius: '10px',
+        border: '1px solid #e9ecef',
+        boxShadow: '0 2px 8px rgba(0,0,0,0.05)'
+      }}>
+        <div style={{ 
+          display: 'flex', 
+          gap: '15px',
+          flexWrap: 'wrap',
+          alignItems: 'flex-end'
+        }}>
+          {/* 搜索框 */}
+          <div style={{ flex: 1, minWidth: '300px' }}>
+            <label style={{ 
+              display: 'block', 
+              marginBottom: '8px',
+              fontWeight: '500',
+              color: '#495057'
+            }}>
+              搜索知识点
+            </label>
+            <div style={{ 
+              display: 'flex', 
+              alignItems: 'center',
+              background: 'white',
+              border: '1px solid #ced4da',
+              borderRadius: '6px',
+              padding: '5px 10px'
+            }}>
+              <span style={{ 
+                fontSize: '1.2rem', 
+                marginRight: '10px',
+                color: '#6c757d'
+              }}>
+                🔍
+              </span>
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="输入关键词搜索标题或内容..."
+                style={{
+                  flex: 1,
+                  border: 'none',
+                  outline: 'none',
+                  fontSize: '1rem',
+                  padding: '8px 0',
+                  background: 'transparent'
+                }}
+              />
+              {searchTerm && (
+                <button
+                  onClick={() => setSearchTerm('')}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    cursor: 'pointer',
+                    fontSize: '1.2rem',
+                    color: '#6c757d'
+                  }}
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+          </div>
+          
+          {/* 搜索模式选择 */}
+          <div>
+            <label style={{ 
+              display: 'block', 
+              marginBottom: '8px',
+              fontWeight: '500',
+              color: '#495057'
+            }}>
+              搜索范围
+            </label>
+            <div style={{ display: 'flex', gap: '10px' }}>
+              {['title', 'content', 'both'].map((mode) => (
+                <button
+                  key={mode}
+                  onClick={() => setSearchMode(mode)}
+                  style={{
+                    padding: '8px 16px',
+                    background: searchMode === mode ? '#007bff' : 'white',
+                    color: searchMode === mode ? 'white' : '#495057',
+                    border: `1px solid ${searchMode === mode ? '#007bff' : '#ced4da'}`,
+                    borderRadius: '5px',
+                    cursor: 'pointer',
+                    fontSize: '0.9rem',
+                    fontWeight: searchMode === mode ? '500' : '400',
+                    transition: 'all 0.2s'
+                  }}
+                >
+                  {mode === 'title' && '标题'}
+                  {mode === 'content' && '内容'}
+                  {mode === 'both' && '全部'}
+                </button>
+              ))}
+            </div>
+          </div>
+          
+          {/* 搜索结果统计 */}
+          <div style={{ 
+            textAlign: 'right',
+            minWidth: '150px'
+          }}>
+            <div style={{ fontSize: '0.9rem', color: '#6c757d' }}>
+              共找到 {filteredKnowledgePoints.length} 个知识点
+            </div>
+            {searchTerm && knowledgePoints.length > 0 && (
+              <div style={{ fontSize: '0.8rem', color: '#28a745', marginTop: '5px' }}>
+                {filteredKnowledgePoints.length === knowledgePoints.length 
+                  ? '显示全部知识点' 
+                  : `已过滤 ${knowledgePoints.length - filteredKnowledgePoints.length} 个`
+                }
+              </div>
+            )}
+          </div>
+        </div>
+        
+        {/* 搜索建议/热门标签（可选） */}
+        {!searchTerm && knowledgePoints.length > 0 && (
+          <div style={{ marginTop: '15px' }}>
+            <div style={{ fontSize: '0.9rem', color: '#6c757d', marginBottom: '8px' }}>
+              热门标签：
+            </div>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              {/* 简单的关键词提取（可以更复杂） */}
+              {(() => {
+                // 从知识点标题中提取常见关键词作为标签
+                const words = knowledgePoints
+                  .flatMap(kp => kp.title.split(/\s+/))
+                  .filter(word => word.length > 1 && word.length < 8)
+                  .slice(0, 8);
+                
+                const uniqueWords = [...new Set(words)];
+                
+                return uniqueWords.map((word, index) => (
+                  <button
+                    key={index}
+                    onClick={() => setSearchTerm(word)}
+                    style={{
+                      padding: '5px 10px',
+                      background: '#e9ecef',
+                      color: '#495057',
+                      border: 'none',
+                      borderRadius: '15px',
+                      cursor: 'pointer',
+                      fontSize: '0.85rem',
+                      transition: 'all 0.2s'
+                    }}
+                  >
+                    {word}
+                  </button>
+                ));
+              })()}
+            </div>
+          </div>
+        )}
+      </div>
+
       <div>
-        {knowledgePoints.length === 0 ? (
+        {filteredKnowledgePoints.length === 0 ? (
           <div style={{ 
             padding: '40px 20px', 
             textAlign: 'center', 
@@ -412,23 +605,61 @@ function DashboardPage() {
             borderRadius: '10px',
             border: '2px dashed #dee2e6'
           }}>
-            <div style={{ fontSize: '3rem', marginBottom: '20px', color: '#6c757d' }}>📚</div>
-            <h3 style={{ color: '#6c757d', marginBottom: '10px' }}>暂无知识点</h3>
-            <p style={{ color: '#868e96', marginBottom: '20px' }}>
-              你还没有任何知识点，快去创建一个吧！
-            </p>
-            <Link to="/kp/new">
-              <button style={{ 
-                padding: '10px 20px', 
-                background: '#007bff', 
-                color: 'white',
-                border: 'none',
-                borderRadius: '5px',
-                cursor: 'pointer'
-              }}>
-                创建第一个知识点
-              </button>
-            </Link>
+            {searchTerm ? (
+              <>
+                <div style={{ fontSize: '3rem', marginBottom: '20px', color: '#6c757d' }}>🔍</div>
+                <h3 style={{ color: '#6c757d', marginBottom: '10px' }}>未找到匹配的知识点</h3>
+                <p style={{ color: '#868e96', marginBottom: '20px' }}>
+                  未找到包含 "<strong>{searchTerm}</strong>" 的知识点
+                </p>
+                <button
+                  onClick={() => setSearchTerm('')}
+                  style={{ 
+                    padding: '10px 20px', 
+                    background: '#6c757d', 
+                    color: 'white',
+                    border: 'none',
+                    borderRadius: '5px',
+                    cursor: 'pointer',
+                    marginRight: '10px'
+                  }}
+                >
+                  清除搜索
+                </button>
+                <Link to="/kp/new">
+                  <button style={{ 
+                    padding: '10px 20px', 
+                    background: '#007bff', 
+                    color: 'white',
+                    border: 'none',
+                    borderRadius: '5px',
+                    cursor: 'pointer'
+                  }}>
+                    新建知识点
+                  </button>
+                </Link>
+              </>
+            ) : (
+              <>
+                <div style={{ fontSize: '3rem', marginBottom: '20px', color: '#6c757d' }}>📚</div>
+                <h3 style={{ color: '#6c757d', marginBottom: '10px' }}>暂无知识点</h3>
+                <p style={{ color: '#868e96', marginBottom: '20px' }}>
+                  你还没有任何知识点，快去创建一个吧！
+                </p>
+                <Link to="/kp/new">
+                  <button style={{ 
+                    padding: '10px 20px', 
+                    background: '#007bff', 
+                    color: 'white',
+                    border: 'none',
+                    borderRadius: '5px',
+                    cursor: 'pointer'
+                  }}>
+                    创建第一个知识点
+                  </button>
+                </Link>
+              </>
+            )}
           </div>
         ) : (
           <div style={{ 
@@ -436,7 +667,7 @@ function DashboardPage() {
             gridTemplateColumns: 'repeat(auto-fill, minmax(500px, 1fr))',
             gap: '20px'
           }}>
-            {knowledgePoints.map((kp) => (
+            {filteredKnowledgePoints.map((kp) => (
               <div key={kp._id} style={{ 
                 border: '1px solid #e0e0e0', 
                 padding: '20px',
@@ -639,40 +870,39 @@ function DashboardPage() {
                     </button>
                   </Link>
 
-                  
-<Link to={`/quiz/${kp._id}`}>
-  <button style={{ 
-    padding: '8px 16px', 
-    background: '#17a2b8', 
-    color: 'white',
-    border: 'none',
-    borderRadius: '4px',
-    cursor: 'pointer',
-    fontSize: '0.9rem',
-    display: 'flex',
-    alignItems: 'center',
-    gap: '5px'
-  }}>
-    📝 开始测评
-  </button>
-</Link>
+                  <Link to={`/quiz/${kp._id}`}>
+                    <button style={{ 
+                      padding: '8px 16px', 
+                      background: '#17a2b8', 
+                      color: 'white',
+                      border: 'none',
+                      borderRadius: '4px',
+                      cursor: 'pointer',
+                      fontSize: '0.9rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '5px'
+                    }}>
+                      📝 开始测评
+                    </button>
+                  </Link>
 
-<Link to={`/feynman/${kp._id}`}>
-  <button style={{ 
-    padding: '8px 16px', 
-    background: '#28a745', 
-    color: 'white',
-    border: 'none',
-    borderRadius: '4px',
-    cursor: 'pointer',
-    fontSize: '0.9rem',
-    display: 'flex',
-    alignItems: 'center',
-    gap: '5px'
-  }}>
-    🎤 开始复述
-  </button>
-</Link>
+                  <Link to={`/feynman/${kp._id}`}>
+                    <button style={{ 
+                      padding: '8px 16px', 
+                      background: '#28a745', 
+                      color: 'white',
+                      border: 'none',
+                      borderRadius: '4px',
+                      cursor: 'pointer',
+                      fontSize: '0.9rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '5px'
+                    }}>
+                      🎤 开始复述
+                    </button>
+                  </Link>
 
                   <button
                     onClick={() => handleDelete(kp._id)}

@@ -1,0 +1,98 @@
+/* src/styles/theme.css */
+:root {
+  /* 主色调 */
+  --primary-green: #58baab;    /* RGB(88, 186, 171) */
+  --primary-coral: #ef7550;    /* RGB(239, 117, 80) */
+  --primary-gold: #ebb701;     /* RGB(235, 183, 1) */
+  
+  /* 辅助色 */
+  --secondary-teal: #4ecdc4;   /* 水绿色 */
+  --secondary-peach: #f7b7a3;  /* 桃色 */
+  --secondary-cream: #fff3e6;  /* 奶油色 */
+  --secondary-mint: #d5f0e8;   /* 薄荷绿 */
+  
+  /* 中性色 */
+  --neutral-light: #f8f9fa;
+  --neutral-medium: #e9ecef;
+  --neutral-dark: #495057;
+  
+  /* 背景色 */
+  --bg-gradient: linear-gradient(135deg, var(--secondary-mint) 0%, var(--secondary-cream) 100%);
+  --bg-light: #fafafa;
+  
+  /* 文字色 */
+  --text-primary: #2d3748;
+  --text-secondary: #4a5568;
+  --text-muted: #718096;
+  
+  /* 阴影 */
+  --shadow-sm: 0 2px 4px rgba(0, 0, 0, 0.1);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.15);
+  --shadow-lg: 0 8px 25px rgba(0, 0, 0, 0.2);
+}
+
+/* 全局按钮样式 */
+.theme-button {
+  background: linear-gradient(135deg, var(--primary-green) 0%, var(--primary-coral) 100%);
+  color: white;
+  border: none;
+  border-radius: 8px;
+  padding: 12px 24px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  box-shadow: var(--shadow-sm);
+}
+
+.theme-button:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+}
+
+.theme-button-secondary {
+  background: var(--primary-gold);
+  color: var(--text-primary);
+}
+
+.theme-button-outline {
+  background: transparent;
+  border: 2px solid var(--primary-green);
+  color: var(--primary-green);
+}
+
+/* 卡片样式 */
+.theme-card {
+  background: white;
+  border-radius: 12px;
+  box-shadow: var(--shadow-md);
+  overflow: hidden;
+  transition: transform 0.3s ease;
+}
+
+.theme-card:hover {
+  transform: translateY(-5px);
+  box-shadow: var(--shadow-lg);
+}
+
+/* 表单输入样式 */
+.theme-input {
+  border: 2px solid var(--neutral-medium);
+  border-radius: 8px;
+  padding: 12px 16px;
+  font-size: 16px;
+  transition: all 0.3s ease;
+  background: white;
+}
+
+.theme-input:focus {
+  outline: none;
+  border-color: var(--primary-green);
+  box-shadow: 0 0 0 3px rgba(88, 186, 171, 0.2);
+}
+
+/* 渐变背景 */
+.theme-gradient-bg {
+  background: linear-gradient(135deg, var(--primary-green) 0%, var(--primary-coral) 50%, var(--primary-gold) 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}

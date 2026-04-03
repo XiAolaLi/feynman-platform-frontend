@@ -13,6 +13,8 @@ import HomePage from './pages/HomePage';
 import AgentPage from './pages/AgentPage';
 import GraphPage from './pages/GraphPage'; 
 import ThreeJSPage from './pages/ThreeJSPage'; // 新增导入
+import KnowledgeUniversePage from './pages/KnowledgeUniversePage';
+
 
 function App() {
   return (
@@ -34,6 +36,7 @@ function App() {
           <Route path="/agent" element={<AgentPage />} />
           <Route path="/graph" element={<GraphPage />} /> {/* 确保路由存在 */}
           <Route path="/3d-world" element={<ThreeJSPage />} />
+          <Route path="/knowledge-universe" element={<KnowledgeUniversePage />} />
         </Route>
       </Route>
     </Routes>
