@@ -1,7 +1,7 @@
 import axios from 'axios';
 
         const apiClient = axios.create({
-            baseURL: 'http://localhost:3000/api',
+            baseURL: 'https://feynman-platform-backend.onrender.com/api',
             timeout: 60000, // 延长超时时间到60秒（根据需要调整）
             headers: {
                 'Content-Type': 'application/json',
